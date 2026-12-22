@@ -1,0 +1,39 @@
+{
+  "written_utc": "2026-12-07T17:10:51Z",
+  "plan_v3_sha256": "733fdae5466a04f046537867a58d0bae770362a3963d116eb5581c8e398244f2",
+  "core": {
+    "title": "MERIT-DR-X & MERIT-CME V3 Pre-Specified Locked Confirmation",
+    "schema_version": "MERIT_V3_UNIFIED_SIGNED",
+    "cohort_sha256": "27591b8fbc904cb1bd457aea6521d3a1f1772187d7f08f8f715b065159f1c578",
+    "registered_v7_plan_sha256": "cee02354ec18b62e325eae32ee4340e2acd754590acabd1e2d248860e7b49085",
+    "chem_lm_sha256": "b5b72faaf745ea31452e61dd976dd63ade9bafebf7867e478e03b02039b7ea07",
+    "locked_protocols": [
+      "drug_held_out",
+      "cell_line_held_out",
+      "double_cold"
+    ],
+    "locked_test_row_hashes": {
+      "drug_held_out": "a39a89d917a262c4379a504116569cbc827541f8908da08fd88286ea0f7338eb",
+      "cell_line_held_out": "ad2567bae1b7211408fda94a24a427e9d6d943bc5eac44ea589d025719606351",
+      "double_cold": "47f6e6a4f24ce73101ab7f84dbae591f28684b513f9ee23c5b88e49d139b8ec3"
+    },
+    "final_ensemble_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "fallback_mode_frozen_from_dev": "warmup_delayed",
+    "non_inferiority_margins": {
+      "drug_held_out": 0.035,
+      "cell_line_held_out": 0.015
+    },
+    "provenance_classification": "IN_SESSION_HASH_FROZEN_CONFIRMATION_POST_V7_HISTORICAL_COHORT",
+    "rules": [
+      "score locked test once per frozen plan SHA",
+      "zero hyperparameter tuning after plan freeze",
+      "report all CIs, Holm p-values, and 80%-power MDEs transparently"
+    ]
+  }
+}

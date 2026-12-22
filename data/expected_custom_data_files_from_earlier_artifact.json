@@ -1,0 +1,301 @@
+{
+  "data_pipeline_mode": "original_kaggle_customized",
+  "custom_data_root_default": "/content/drive/MyDrive/MERIT_DATA",
+  "kaggle_default_input_root": "/kaggle/input",
+  "kaggle_default_work_root": "/kaggle/working/MERIT_DR_X",
+  "allow_public_dataset_substitution": false,
+  "allow_network_downloads": false,
+  "frozen_cohort_verification": {
+    "cohort_filename": "data/frozen_multimodal_response_cohort_v1.csv",
+    "expected_rows": 419046,
+    "expected_sha256": "27591b8fbc904cb1bd457aea6521d3a1f1772187d7f08f8f715b065159f1c578",
+    "unique_cell_lines": 921,
+    "unique_pubchem_cids": 404,
+    "unique_canonical_structures": 403,
+    "unique_bemis_murcko_scaffolds": 377,
+    "conflicting_cells_excluded": [
+      "CVCL_0526",
+      "CVCL_1330",
+      "CVCL_1620",
+      "CVCL_1843"
+    ],
+    "locked_test_rows": {
+      "drug_held_out": 44382,
+      "cell_line_held_out": 42423
+    },
+    "locked_test_rows_sha256": {
+      "drug_held_out": "a39a89d917a262c4379a504116569cbc827541f8908da08fd88286ea0f7338eb",
+      "cell_line_held_out": "ad2567bae1b7211408fda94a24a427e9d6d943bc5eac44ea589d025719606351"
+    },
+    "fold_hashes_seed_2027": {
+      "drug_held_out@2027": "ddab429c76f8789125ea75da14cac6952c1003be223a198322b34525a675295a",
+      "cell_line_held_out@2027": "be19339715d86d9d35d703df8d040a9fac1dbe392bc211a4ae311e420e178260",
+      "scaffold_held_out@2027": "e0d59b4dbd71f6d02ce06741764c535c99db8950f39158b312daa3aa8d2d8ba9"
+    }
+  },
+  "customized_source_files": [
+    {
+      "file_id": "GDSC1_response_table",
+      "expected_filename": "GDSC1.csv",
+      "expected_directory": "{custom_data_root}/GDSC1/GDSC1  OR  /kaggle/input/datasets/panchadip/notebook-output/structure_audit_artifacts/gdsc_processed_source/GDSC1/GDSC1",
+      "parent_archive": {
+        "name": "GDSC1.zip",
+        "zenodo_record": "21807175",
+        "size_bytes": 546946578,
+        "md5": "a338d837e449538ff9726a9dcd02629f"
+      },
+      "expected_schema_required_columns": [
+        "cellosaurus_id",
+        "pubchem_id",
+        "drug_name",
+        "LN_IC50",
+        "IC50"
+      ],
+      "optional_audit_columns": [
+        "LN_IC50_curvecurator",
+        "IC50_curvecurator",
+        "min_dose_M",
+        "max_dose_M"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Original-pipeline cohort build (Section 5)",
+        "Full Colab training of Baselines, MERIT, MERIT-LM, MERIT-PF, and MERIT-CME (Sections 9-19)"
+      ]
+    },
+    {
+      "file_id": "GDSC2_response_table",
+      "expected_filename": "GDSC2.csv",
+      "expected_directory": "{custom_data_root}/GDSC2/GDSC2  OR  /kaggle/input/datasets/panchadip/notebook-output/structure_audit_artifacts/gdsc_processed_source/GDSC2/GDSC2",
+      "parent_archive": {
+        "name": "GDSC2.zip",
+        "zenodo_record": "21807175",
+        "size_bytes": 521509357,
+        "md5": "49dc16929c6baa2b5d75c508429fa11f"
+      },
+      "expected_schema_required_columns": [
+        "cellosaurus_id",
+        "pubchem_id",
+        "drug_name",
+        "LN_IC50",
+        "IC50"
+      ],
+      "optional_audit_columns": [
+        "LN_IC50_curvecurator",
+        "IC50_curvecurator",
+        "min_dose_M",
+        "max_dose_M"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Original-pipeline cohort build (Section 5)",
+        "Full Colab training of Baselines, MERIT, MERIT-LM, MERIT-PF, and MERIT-CME (Sections 9-19)"
+      ]
+    },
+    {
+      "file_id": "GDSC1_GDSC2_drug_smiles",
+      "expected_filename": "drug_smiles.csv",
+      "expected_directory": "Both {custom_data_root}/GDSC1/GDSC1 and {custom_data_root}/GDSC2/GDSC2",
+      "expected_schema_required_columns": [
+        "pubchem_id",
+        "drug_name",
+        "canonical_smiles"
+      ],
+      "derived_crosswalk_sha256": "c886fc74aac55cc2bedf9bfa8c2028f387e0ae993b25e15f1bcd7cbb162b31f2",
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Authoritative CID-to-SMILES crosswalk",
+        "ECFP4, RDKit 2D descriptors, ChemBERTa-77M-MTR embeddings, Bemis-Murcko scaffolds"
+      ]
+    },
+    {
+      "file_id": "GDSC1_GDSC2_drug_smilesvec",
+      "expected_filename": "drug_smilesvec.csv",
+      "expected_directory": "Both {custom_data_root}/GDSC1/GDSC1 and {custom_data_root}/GDSC2/GDSC2",
+      "expected_schema_required_columns": [
+        "pubchem_id",
+        "smv_0",
+        "smv_1",
+        "smv_2",
+        "smv_3",
+        "smv_4",
+        "smv_5",
+        "smv_6",
+        "smv_7",
+        "smv_8",
+        "smv_9",
+        "smv_10",
+        "smv_11",
+        "smv_12",
+        "smv_13",
+        "smv_14",
+        "smv_15",
+        "smv_16",
+        "smv_17",
+        "smv_18",
+        "smv_19",
+        "smv_20",
+        "smv_21",
+        "smv_22",
+        "smv_23",
+        "smv_24",
+        "smv_25",
+        "smv_26",
+        "smv_27",
+        "smv_28",
+        "smv_29",
+        "smv_30",
+        "smv_31",
+        "smv_32",
+        "smv_33",
+        "smv_34",
+        "smv_35",
+        "smv_36",
+        "smv_37",
+        "smv_38",
+        "smv_39",
+        "smv_40",
+        "smv_41",
+        "smv_42",
+        "smv_43",
+        "smv_44",
+        "smv_45",
+        "smv_46",
+        "smv_47",
+        "smv_48",
+        "smv_49",
+        "smv_50",
+        "smv_51",
+        "smv_52",
+        "smv_53",
+        "smv_54",
+        "smv_55",
+        "smv_56",
+        "smv_57",
+        "smv_58",
+        "smv_59",
+        "smv_60",
+        "smv_61",
+        "smv_62",
+        "smv_63",
+        "smv_64",
+        "smv_65",
+        "smv_66",
+        "smv_67",
+        "smv_68",
+        "smv_69",
+        "smv_70",
+        "smv_71",
+        "smv_72",
+        "smv_73",
+        "smv_74",
+        "smv_75",
+        "smv_76",
+        "smv_77",
+        "smv_78",
+        "smv_79",
+        "smv_80",
+        "smv_81",
+        "smv_82",
+        "smv_83",
+        "smv_84",
+        "smv_85",
+        "smv_86",
+        "smv_87",
+        "smv_88",
+        "smv_89",
+        "smv_90",
+        "smv_91",
+        "smv_92",
+        "smv_93",
+        "smv_94",
+        "smv_95",
+        "smv_96",
+        "smv_97",
+        "smv_98",
+        "smv_99"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "100-D SMILESVec cross-screen consistency check",
+        "alt_drug_rep sensitivity variant"
+      ]
+    },
+    {
+      "file_id": "GDSC1_GDSC2_gene_expression",
+      "expected_filename": "gene_expression.csv",
+      "expected_directory": "Both {custom_data_root}/GDSC1/GDSC1 and {custom_data_root}/GDSC2/GDSC2",
+      "expected_schema_required_columns": [
+        "cellosaurus_id",
+        "<17,737 gene expression columns (registry shape 1006 x 17738)>"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Top-2048 variance-selected expression tower in all multimodal models"
+      ]
+    },
+    {
+      "file_id": "GDSC1_GDSC2_mutations",
+      "expected_filename": "mutations.csv",
+      "expected_directory": "Both {custom_data_root}/GDSC1/GDSC1 and {custom_data_root}/GDSC2/GDSC2",
+      "expected_schema_required_columns": [
+        "cellosaurus_id",
+        "<18,766 somatic mutation columns (registry shape 1265 x 18767)>"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Top-1024 variance-selected somatic mutation tower in all multimodal models"
+      ]
+    },
+    {
+      "file_id": "GDSC1_GDSC2_copy_number_gistic",
+      "expected_filename": "copy_number_variation_gistic.csv",
+      "expected_directory": "Both {custom_data_root}/GDSC1/GDSC1 and {custom_data_root}/GDSC2/GDSC2",
+      "expected_schema_required_columns": [
+        "cellosaurus_id",
+        "<20,669 GISTIC2 CNV columns (registry shape 974 x 20670)>"
+      ],
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Top-1024 variance-selected CNV tower in all multimodal models"
+      ]
+    },
+    {
+      "file_id": "CTRPv2_external_transfer_bundle",
+      "expected_filename": "sample.tsv, treatment.tsv, recomputed_profiles.tsv, recomputed_profile_qc.tsv, v2.1_auc_sensitivities.tsv",
+      "expected_directory": "{custom_data_root}/CTRPv2  OR  /kaggle/input/<ctrp-dataset>",
+      "known_md5_checksums": {
+        "sample.tsv": "842e01f2a00005aeb25888f066472df0",
+        "treatment.tsv": "e63276ceaa5fcc9eb677dc4a1f32caba",
+        "recomputed_profiles.tsv": "d14883e64d1563333892bca407339eaf",
+        "recomputed_profile_qc.tsv": "f8fd34b7caaf5257d7c31666f0f2d3c6",
+        "v2.1_auc_sensitivities.tsv": "beaac1e7d5804235857c4a1f32caba_or_beaac1e7d5804235857c4a64cacebd1a"
+      },
+      "verified_md5_from_cell38": {
+        "sample.tsv": "842e01f2a00005aeb25888f066472df0",
+        "treatment.tsv": "e63276ceaa5fcc9eb677dc4a1f32caba",
+        "recomputed_profiles.tsv": "d14883e64d1563333892bca407339eaf",
+        "recomputed_profile_qc.tsv": "f8fd34b7caaf5257d7c31666f0f2d3c6",
+        "v2.1_auc_sensitivities.tsv": "beaac1e7d5804235857c4a64cacebd1a"
+      },
+      "local_workspace_present": false,
+      "cached_predictions_present": true,
+      "dependent_experiments": [
+        "Fresh CTRPv2 zero-shot transfer scoring of newly trained MERIT-CME checkpoints (Section 16); existing MERIT/MERIT-PF CTRPv2 predictions ARE present in cached_artifacts"
+      ]
+    },
+    {
+      "file_id": "MERIT_release_weights_bundle",
+      "expected_filename": "MERIT_DR_X_release.zip (member0..4.pt weights + splits/*.npz)",
+      "expected_directory": "{custom_data_root}/release  OR  /kaggle/working/MERIT_DR_X_release.zip",
+      "known_weights_sha256": {
+        "drug_held_out_member0.pt": "469606b6ec55b34623cd688a6bb89755879bdc54a43237ca474061e845dc16af",
+        "cell_line_held_out_member0.pt": "62efb4150ced7583ce07bcf2573ad0d25885d6e256c14cafaa3df895d6fa3510"
+      },
+      "local_workspace_present": false,
+      "dependent_experiments": [
+        "Direct checkpoint reload without retraining; summary CSVs/JSONs ARE present locally in MERIT_DR_X_results (1).zip and cached_artifacts/"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "chem_lm_present": true,
+  "chem_lm_model_name": "DeepChem/ChemBERTa-77M-MTR",
+  "chem_lm_sha256": "b5b72faaf745ea31452e61dd976dd63ade9bafebf7867e478e03b02039b7ea07",
+  "label_and_replicate_audit": {
+    "n_rows": 419046,
+    "unit_consistent_fraction_lt_1e3": 0.9469580905198952,
+    "in_range_ic50_fraction": 0.3419051846336679,
+    "right_censored_above_max_dose_fraction": 0.6526443397622218,
+    "median_ln_max_dose_uM": 2.302585092994046,
+    "repeated_cross_screen_pairs": 87095,
+    "cross_screen_replicate_spearman": 0.7498836503553568,
+    "cross_screen_replicate_pearson": 0.8130682837833108,
+    "cross_screen_replicate_mae": 1.4569517100752054,
+    "mean_gdsc2_minus_gdsc1_ln_ic50": 0.9113702922211381
+  },
+  "protocol_novelty_audit": {
+    "locked_drug_test_n_drugs": 41,
+    "locked_drug_test_nn_tanimoto_median": 0.3106796145439148,
+    "locked_drug_test_nn_tanimoto_iqr": 0.2406148761510849,
+    "locked_drug_test_n_analogues_ge_070": 4,
+    "frac_drug_locked_rows_in_cell_dev_pool": 0.8986526069127123,
+    "frac_cell_locked_rows_in_drug_dev_pool": 0.8939726091978408,
+    "scaffold_protocol_role": "DEVELOPMENT_GENUINE_MURCKO_PROTOCOL (fixes v7 scaffold=drug locked-test aliasing)"
+  },
+  "chemical_overlap_audit": {
+    "cold_drug_fold0_shared_cids": 0,
+    "cold_drug_fold0_shared_canon_smiles": 0,
+    "cold_drug_fold0_shared_inchikeys": 0,
+    "cold_drug_fold0_shared_ecfp_hashes": 0
+  },
+  "cell_line_audit": {
+    "conflicting_cells_excluded": [
+      "CVCL_0526",
+      "CVCL_1330",
+      "CVCL_1620",
+      "CVCL_1843"
+    ],
+    "expression_max_aliases_per_cvcl": 1,
+    "mutation_max_aliases_per_cvcl": 1,
+    "cnv_max_aliases_per_cvcl": 1,
+    "max_offdiag_expression_pearson": 0.99652,
+    "near_duplicate_cell_pairs_gt_0999": 0
+  },
+  "scaffold_diagnostics": {
+    "n_unique_drugs": 404,
+    "n_unique_scaffolds": 377,
+    "scaffold_size_median": 1.0,
+    "scaffold_size_max": 8,
+    "n_singleton_scaffolds": 359,
+    "fold0_shared_scaffolds_fit_vs_eval": 0,
+    "locked_test_shared_scaffolds_vs_dev": 0
+  },
+  "double_cold_diagnostics": {
+    "fold0_unseen_drugs": 73,
+    "fold0_unseen_cells": 166,
+    "fold0_eval_pairs": 13106,
+    "locked_double_cold_unseen_drugs": 41,
+    "locked_double_cold_unseen_cells": 93,
+    "locked_double_cold_pairs": 4498
+  }
+}

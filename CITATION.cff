@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this repository, please cite it as below."
+title: "MERIT-CME V3 Reproducibility Package"
+type: software
+version: "3.0"
+date-released: "2026-12-22"
+authors:
+  - family-names: "Bhattacharjee"
+    given-names: "Panchadip"
+    # Co-authors, affiliations and ORCIDs: not present in the Rev 12 PDF ([Co-author] placeholder); add before release
+repository-code: "https://github.com/<your-org>/MERIT-CME-V3-Reproducibility"
+license: MIT
+

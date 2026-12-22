@@ -1,0 +1,132 @@
+{
+  "generated_at_utc": "2026-12-07T09:05:53Z",
+  "study_id": "MERIT_DR_X_CME_UNIFIED_V3",
+  "schema_version": "MERIT_V3_UNIFIED_SIGNED",
+  "execution_mode": "colab_full",
+  "run_training": true,
+  "experiment_scale": "full",
+  "data_source": {
+    "mode": "original_kaggle_customized",
+    "custom_data_root": "/content/drive/MyDrive/MERIT_DATA",
+    "cached_artifacts_dir": "/kaggle/input",
+    "expected_cohort_rows": 419046,
+    "expected_cohort_sha256": "27591b8fbc904cb1bd457aea6521d3a1f1772187d7f08f8f715b065159f1c578",
+    "require_real_chemberta_in_full_mode": true
+  },
+  "split_hashes_and_locks": {
+    "historical_locked_test_sha256": {
+      "drug_held_out": "a39a89d917a262c4379a504116569cbc827541f8908da08fd88286ea0f7338eb",
+      "cell_line_held_out": "ad2567bae1b7211408fda94a24a427e9d6d943bc5eac44ea589d025719606351"
+    },
+    "historical_fold_hashes_seed_2027": {
+      "drug_held_out": "ddab429c76f8789125ea75da14cac6952c1003be223a198322b34525a675295a",
+      "cell_line_held_out": "be19339715d86d9d35d703df8d040a9fac1dbe392bc211a4ae311e420e178260"
+    },
+    "registered_v7_plan_sha256": "cee02354ec18b62e325eae32ee4340e2acd754590acabd1e2d248860e7b49085",
+    "scaffold_locked_test_policy": "GENUINE_MURCKO_SCAFFOLD_GROUP_SPLIT_DEVELOPMENT_PROTOCOL",
+    "double_cold_policy": "GENUINE_2D_DRUG_X_CELL_DISJOINT_WITH_CROSSED_PIGEONHOLE_BOOTSTRAP",
+    "five_way_partition": {
+      "fit_fraction_of_train_entities": 0.75,
+      "selection_fraction_of_train_entities": 0.125,
+      "calibration_fraction_of_train_entities": 0.125,
+      "outer_folds": 5,
+      "locked_test_fraction": 0.1
+    },
+    "preprocess_scope_principal": "fit_only"
+  },
+  "enabled_protocols": [
+    "drug_held_out",
+    "cell_line_held_out",
+    "scaffold_held_out",
+    "double_cold",
+    "in_domain"
+  ],
+  "locked_confirmation_protocols": [
+    "drug_held_out",
+    "cell_line_held_out",
+    "double_cold"
+  ],
+  "primary_models": [
+    "0_per_entity_trivial",
+    "1_global_mean",
+    "2_additive_entity_prior",
+    "3_elastic_net_linear",
+    "4_gbdt_ensemble",
+    "5_standard_multimodal_mlp",
+    "6a_original_merit_ecfp4",
+    "6_original_merit_lm",
+    "7_original_merit_pf",
+    "8_mol_graph_gin_drp",
+    "9_merit_cme"
+  ],
+  "single_factor_ablations": [
+    "abl_01_no_routing",
+    "abl_02_no_uncertainty",
+    "abl_03_no_domain_cond",
+    "abl_04_no_cross_modal",
+    "abl_05_no_chem_prior",
+    "abl_06_no_cell_prior",
+    "abl_08_no_listnet",
+    "abl_09_no_modality_dropout",
+    "abl_10_uniform_experts"
+  ],
+  "seeds": {
+    "cv_seed": 2027,
+    "locked_split_seed": 42,
+    "cv_ensemble_seeds": [
+      0,
+      1,
+      2
+    ],
+    "ablation_seeds": [
+      0,
+      1,
+      2
+    ],
+    "locked_final_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "split_sensitivity_seeds": [
+      2027,
+      3031,
+      4049
+    ]
+  },
+  "calibration_settings": {
+    "nominal_levels": [
+      0.8,
+      0.9,
+      0.95
+    ],
+    "methods": [
+      "constant_split_conformal",
+      "normalized_split_conformal",
+      "ensemble_variance_conformal",
+      "entity_cluster_weighted_conformal",
+      "entity_exceedance_bonferroni_conformal",
+      "entity_empirical_double_quantile",
+      "novelty_mondrian_entity_conformal"
+    ],
+    "proper_scoring_rule": "Winkler interval score + coverage slack (empirical - nominal)"
+  },
+  "hardware": {
+    "os": "Linux 6.18.55+",
+    "python": "3.13.16",
+    "pytorch": "2.11.0+cu130",
+    "numpy": "2.1.3",
+    "pandas": "2.3.3",
+    "device_type": "cuda",
+    "accelerator_name": "Tesla T4",
+    "vram_gb": 14.56,
+    "in_colab": true,
+    "in_kaggle": true,
+    "rdkit_installed": true,
+    "transformers_installed": true,
+    "lightgbm_installed": true,
+    "xgboost_installed": true
+  }
+}

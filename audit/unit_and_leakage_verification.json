@@ -1,0 +1,10 @@
+{
+  "all_unit_and_leakage_checks_passed": true,
+  "elapsed_sec": 0.612,
+  "packed_graph_max_node_verified": 472,
+  "cme_v3_param_count_mini": 798142,
+  "cross_modal_ablation_param_diff_pct": 0.0003,
+  "double_cold_two_way_unit_verified": true,
+  "signed_checkpoint_tamper_rejected": true,
+  "repeat_locked_test_blocked": true
+}
