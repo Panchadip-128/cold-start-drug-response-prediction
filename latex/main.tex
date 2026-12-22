@@ -538,7 +538,7 @@ This is illustrated in Figure~\ref{fig:fig04}. In-domain evaluation produces a t
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig02.png}
-\caption{The shift ladder and the assay floor. (a) Entity-balanced MAE for all eleven matched families across five shift protocols, with the GDSC1/GDSC2 cross-screen replicate MAE ($1.457$) drawn as a dashed floor. (b) The cold-drug minus cold-cell gap is positive for every architecture (ranging from $0.01$ for the global mean and $0.56$ for ElasticNet to $0.85$--$1.12$ across the remaining nine families), making the direction of the asymmetry a property of the task.}
+\caption{The shift ladder and the cross-assay reference scale. (a) Entity-balanced MAE for all eleven matched families across five shift protocols, with the GDSC1/GDSC2 cross-screen MAE ($1.457$) drawn as a dashed reference line. (b) The cold-drug minus cold-cell gap is positive for every architecture (ranging from $0.01$ for the global mean and $0.56$ for ElasticNet to $0.85$--$1.12$ across the remaining nine families), making the direction of the asymmetry a property of the task.}
 \label{fig:fig02}
 \end{figure}
 
@@ -584,7 +584,7 @@ The stepwise progression tells the same story (Fig.~\ref{fig:fig06}a). Moving fr
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig06.png}
-\caption{Where the cold-drug gain comes from. (a) Step-by-step architectural progression with per-step deltas, against the assay replicate floor. (b) Seed-matched single-factor ablations with $95\%$ entity-bootstrap intervals at a two-parameter delta ($0.00006\%$) between arms; positive means the component helps. Grey markers are components whose intervals include zero.}
+\caption{Where the cold-drug gain comes from. (a) Step-by-step architectural progression with per-step deltas, against the GDSC1/GDSC2 cross-assay reference ($1.457$). (b) Exploratory seed-matched single-factor ablations with unadjusted $95\%$ entity-bootstrap intervals (modules disabled via runtime switches, two-parameter allocation delta $0.00006\%$); positive means the component helps. Grey markers are components whose intervals include zero.}
 \label{fig:fig06}
 \end{figure}
 
@@ -703,7 +703,7 @@ MERIT-CME (14D routed) & 3,080,126 & 194.3 & 0.89 & 327 & 1.7894 \\
 
 The Confirmation Plan was written and SHA-256 hashed before any locked-test prediction was made; equal $M=5$ ensembles were trained on the development set only and evaluated once. The ordering matches development: MERIT-PF and MERIT-CME lead on unseen drugs ($1.6740$ and $1.6672$) and double-cold ($1.7468$ and $1.7044$), MERIT-PF leads on unseen cell lines ($0.8910$), and the multimodal MLP remains the strongest external comparator.
 
-The power depends on the comparison in a specific way, and there are two key results. Table~\ref{tab:locked} reports the minimum detectable effect for each contrast rather than one constant. The comparison against the multimodal MLP has MDE $0.123$ and requires $32$ drugs; with $41$ available it is sufficiently powered, and it is significant: $\Delta = -0.1364$ $[-0.218, -0.054]$, $p_{\mathrm{Holm}} = 0.0194$. This replicates the development finding on a hash-frozen one-shot holdout. The comparison against MERIT-PF has MDE $0.067$ and requires $18$ drugs, so it too is powered---and it returns $\Delta = -0.0068$ $[-0.051, +0.039]$, $p_{\mathrm{Holm}} = 0.5464$. The routing tie is therefore a powered null, not an absence of evidence. In contrast, the comparisons against the remaining eight comparators---including MERIT-LM (requires $52$), ElasticNet ($45$), MolGraph-GIN ($56$), Global mean ($58$), GBDT ($73$), Trivial mean ($80$), $k$NN-additive ($118$), and MERIT-ECFP4 ($192$)---require more than $41$ drugs at $80\%$ power and should be read as directional only.
+The power depends on the comparison in a specific way, and there are two key results. Table~\ref{tab:locked} reports the minimum detectable effect for each contrast rather than one constant. The comparison against the multimodal MLP has MDE $0.123$ and requires $32$ drugs; with $41$ available it is sufficiently powered, and it is significant: $\Delta = -0.1364$ $[-0.218, -0.054]$, $p_{\mathrm{Holm}} = 0.0194$. This replicates the development finding on a hash-frozen one-shot holdout. The comparison against MERIT-PF has MDE $0.067$ and requires $18$ drugs, so it too is powered---and it returns $\Delta = -0.0068$ $[-0.051, +0.039]$, $p_{\mathrm{Holm}} = 0.5464$. The routing tie is therefore a powered null at the $0.10~\ln\mathrm{IC}_{50}$ scale, not an absence of evidence. In contrast, the comparisons against the remaining eight comparators---including MERIT-LM (requires $52$), ElasticNet ($45$), MolGraph-GIN ($56$), Global mean ($58$), GBDT ($73$), Trivial mean ($80$), $k$NN-additive ($118$), and MERIT-ECFP4 ($192$)---require more than $41$ drugs at $80\%$ power and should be read as directional only.
 
 \begin{table}[htbp]
 \caption{One-shot hash-frozen locked confirmation, paired entity inference on $N=41$ unseen drugs with candidate MERIT-CME (plan SHA-256 \texttt{733fdae5...}, access count 1). The minimum detectable effect and required sample size are computed per comparison; a contrast is adequately powered when the drugs needed are at most 41.}
@@ -855,7 +855,7 @@ Novelty-Mondrian entity & 0.9459 & 0.8380 & 0.7561 & $[0.597, 0.876]$ & 0.4541 \
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=\textwidth]{fig14.png}
-\caption{Cold-drug entity-balanced MAE against chemical novelty quintile ($1 - \text{maximum training Tanimoto}$), with the assay replicate floor marked. The relationship is non-monotone and the families separate only in the most novel quintile.}
+\caption{Cold-drug entity-balanced MAE against chemical novelty quintile ($1 - \text{maximum training Tanimoto}$), with the GDSC1/GDSC2 cross-assay reference ($1.457$) marked. The relationship is non-monotone and the families separate only in the most novel quintile.}
 \label{fig:fig14}
 \end{figure}
 
@@ -941,7 +941,7 @@ Gate & Status & Criterion (abbreviated) & Evidence \\
 2 & Supported & Hash-frozen plan written before equal $M=5$ locked scoring & Plan SHA-256 \texttt{733fdae5...}, access count 1, repeat scoring blocked \\
 3 & Supported & Between-drug potency share $> 0.50$ and $> 2.5\times$ the cell-line share & $0.7314$ (in-range $0.8807$) vs $0.1542$, MERIT-PF ANOVA shares \\
 4 & Supported & Potency factorisation improves on ECFP4-only MERIT & $\text{MERIT-PF} - \text{MERIT-ECFP4} = -0.1018$ (CI upper $-0.0217$) \\
-5 & Tie & CI-calibrated evaluation of 14D observable routing & $\text{CME} - \text{PF} = -0.0115$ $[-0.0364, +0.0127]$, $p_{\mathrm{Holm}} = 0.5431$; powered null on locked set \\
+5 & Tie & CI-calibrated evaluation of 14D observable routing & $\text{CME} - \text{PF} = -0.0115$ $[-0.0364, +0.0127]$, $p_{\mathrm{Holm}} = 0.5431$; powered null at $0.10$ scale on locked set \\
 6 & Supported & Genuine scaffold and crossed two-way double-cold inference & Resampling unit verified as entity clusters ($M_{\mathrm{drug}} = 362$, $M_{\mathrm{cell}} = 828$) \\
 7 & Supported & Entity-level conformal lifts worst-decile coverage & Dev $0.748 \to 0.990$; locked $0.505 \to 0.844$ with attainment $0.9024 \ge 0.90$; Winkler trade-off reported \\
 8 & Supported & Dropout-matched missing-modality stress and censoring audit & Omics corruptions $\le +1.22\%$; four-arm Tobit $\times$ $\beta$-NLL completed \\
