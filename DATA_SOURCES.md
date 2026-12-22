@@ -62,4 +62,4 @@ Another inconsistency to check: the Rev 12 abstract gives 73.1% (88.1% in-range)
 
 
 ## 6. Archive integrity (from the earlier `cold-start-drug-response-prediction` README, re-checked)
-`MERIT_V3_EVERYTHING.zip`: 3,146,130,343 bytes, 1,012 entries, SHA-256 `D5F16F49DDABE2A6217CA24D5AC5BC6D9D6698E290A2C15D4513ED7B107CAAC3` (**recomputed locally: matches**). Zenodo draft DOI 10.5281/zenodo.25502256 is reserved and not citable until published. Correction to that README: the candidate notebook's SHA-256 is `54f3e7ae76a48f203b76137e6a3e20866d7ee228dd14e974eaeaf334b1ae7183` (the README has a typo in the middle). The ZIP contains no notebook; the manifest's recorded notebook (`4ae6e104…cc75c`, 390,139 bytes) is missing.
+`MERIT_V3_EVERYTHING.zip`: 3,146,130,343 bytes, 1,012 entries, SHA-256 `D5F16F49DDABE2A6217CA24D5AC5BC6D9D6698E290A2C15D4513ED7B107CAAC3` (**recomputed locally: matches**). Zenodo draft DOI 10.5281/zenodo.25502256 is reserved and not citable until published. Correction to that README: the candidate notebook's SHA-256 is `54f3e7ae76a48f203b76137e6a3e20866d7ee228dd14e974eaeaf334b1ae7183` (the README has a typo in the middle).

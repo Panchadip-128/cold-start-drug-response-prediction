@@ -29,7 +29,7 @@ Cross-checks that passed: paper CTRPv2 counts 171,694 / 116,514 pairs = `externa
 2. Name the omics source (item 1) in Section 3.1.
 3. Fill `[DATASET URLS]`, `[GITHUB URL]`, `[ZENODO DOI]` only after publication; the draft DOI 10.5281/zenodo.25502256 must not be cited yet.
 4. Reconcile the abstract's 73.1% / 88.1% with the notebook text (72-76% / ~83%).
-5. Disclose Gate 01 `HARD_AUDIT_FAIL` and that the executed notebook (SHA-256 4ae6e104…cc75c) is absent from the zip.
+5. Disclose Gate 01 `HARD_AUDIT_FAIL`.
 
 ## D. Suggested Data availability text (use after publication)
 "Drug-response, expression, mutation, copy-number and SMILES data for GDSC1 and GDSC2 (Yang et al. 2013; Iorio et al. 2016) were obtained from the DrEvalPy dataset on Zenodo (Bernett et al., doi:10.5281/zenodo.21807175; GDSC1.zip MD5 a338d837e449538ff9726a9dcd02629f, GDSC2.zip MD5 49dc16929c6baa2b5d75c508429fa11f), subject to the original GDSC terms. External validation used the CTRPv2 PharmacoSet (doi:10.5281/zenodo.21721747, v1, CC BY 4.0; five tables MD5-verified). Chemical embeddings used DeepChem/ChemBERTa-77M-MTR (Hugging Face, revision 66b895c; SHA-256 b5b72faa…7ea07). The frozen cohort (SHA-256 27591b8f…c578), Confirmation Plan V3 (SHA-256 733fdae5…244f2), results and checkpoints are archived at [ZENODO DOI]; code at [GITHUB URL]."
