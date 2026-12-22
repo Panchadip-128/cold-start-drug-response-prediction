@@ -191,7 +191,7 @@ All neural families share the same splits, fit-only preprocessing, early stoppin
 
 \subsection{MERIT and MERIT-LM}\label{sec:merit_lm}
 
-Each modality---expression (2,048 features), mutation (1,024), copy number (1,024), the drug block, and a one-hot screen indicator---goes through a $\mathrm{Linear} \to \mathrm{LayerNorm} \to \mathrm{GELU}$ encoder with explicit modality masks and learned \texttt{[MASK]} tokens, followed by a pathway-grouped attention summary over the omics blocks. A heteroscedastic head emits a mean and a log-variance. MERIT-ECFP4 uses the fingerprint alone; MERIT-LM adds RDKit descriptors and the ChemBERTa embedding, isolating the contribution of pretrained chemistry at fixed architecture.
+Each modality---expression (2,048 features), mutation (1,024), copy number (1,024), the drug block, and a one-hot screen indicator---goes through a $\mathrm{Linear} \to \mathrm{LayerNorm} \to \mathrm{GELU}$ encoder with explicit modality masks and learned \texttt{[MASK]} tokens, followed by a pathway-grouped attention summary over the omics blocks (implemented as 32 learned latent group tokens of dimension 32 with four-head self-attention, rather than an external biological pathway database). A heteroscedastic head emits a mean and a log-variance. MERIT-ECFP4 uses the fingerprint alone; MERIT-LM adds RDKit descriptors and the ChemBERTa embedding, isolating the contribution of pretrained chemistry at fixed architecture.
 
 \subsection{MERIT-PF: potency factorisation}\label{sec:merit_pf}
 
@@ -980,7 +980,7 @@ They are stated in the main text rather than in a supplement, and several are pr
     \item \textbf{An unexplained test-time effect.} Zeroing the chemical language-model embedding at test time reduces MAE across both dropout arms ($3.9$--$6.2\%$ at $0\%$ dropout and $2.33$--$3.71\%$ at $8\%$ dropout). We cannot currently explain this effect, nor do we try to explain it away.
     \item \textbf{Conformal width--coverage trade-off.} $99\%+$ worst-decile coverage costs interval width (Winkler $12.765$--$16.568$ against $8.808$--$9.199$ for the sharper methods). There is no dominant method.
     \item \textbf{Preclinical scope.} GDSC1, GDSC2, and CTRPv2 measure in-vitro cancer cell-line viability with dose extrapolation and substantial inter-screen heterogeneity. Nothing here establishes clinical efficacy, and these models must not be used for patient treatment decisions. The usage of $\mathrm{IC}_{50}$ as a label is also contested; our in-range analysis partly addresses this, and the protocol supports area-under-curve endpoints without modification.
-    \item \textbf{Registration and causality.} The analysis plan is hash-frozen but not externally registered, and attributions are associative rather than causal.
+    \item \textbf{Registration and causality.} The analysis plan is cryptographically documented and frozen but not externally registered, and attributions are associative rather than causal.
     \item \textbf{The cohort was loaded, not rebuilt.} The cohort was loaded from the frozen cohort file rather than rebuilt from the raw GDSC archives during the final run. Although the loaded file's SHA-256 matches the registered value in Table~\ref{tab:provenance}, the digest check was logged rather than enforced as a hard abort, and the upstream identifier mapping of Section~\ref{sec:data_sources} is inherited rather than re-derived. Rebuilding the cohort directly from the DrEvalPy archives with strict digest enforcement is a straightforward extension.
     \item \textbf{The replicate floor is cross-assay.} The $1.457~\ln\mathrm{IC}_{50}$ reference scale compares two screens with different viability endpoints and a systematic $+0.9114$ offset (Section~\ref{sec:label_audit}), so it measures cross-screen calibration as much as assay noise. A within-assay replicate floor would be tighter and is not available in this cohort; statements of the form ``$x\%$ above reproducibility'' should be read as above cross-screen agreement.
 \end{enumerate}
@@ -992,7 +992,7 @@ Most unseen-drug error in predicting cancer drug responses is a single potency o
 \backmatter
 
 \bmhead{Supplementary information}
-Supplementary figures and tables; the complete ten-gate audit ledger; a figure-provenance table mapping every panel to its source result file, columns, and transformation; an independent figure-audit report of 42 checks; and the signed reproducibility manifest.
+Supplementary figures and tables; the complete ten-gate audit ledger; the manuscript number-trace ledger; the split-integrity, figure--text, and scientific consistency audit records; and the signed reproducibility manifest.
 
 \section*{Declarations}
 
