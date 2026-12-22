@@ -1,0 +1,11 @@
+location,old_value,new_value,reason,source
+Abstract & Sec 6.7,AURC 1.538 (PF) / 1.578 (CME),AURC 1.537 (PF) / 1.577 (CME),Exact match to Fig. 11b panel values,latex/figures/fig11.png
+Sec 5.2 (Theorem 5 link),0.0337 ln IC50,0.0494 ln IC50,Exact MLP minus CME cold-drug MAE (1.8388 - 1.7894),results/statistical_comparisons.csv
+Sec 5.1 & Sec 6.1,agree to 0.0004,agree to within 0.0005,0.7279 - 0.7274 = 0.0005,results/ablation_results.csv; Sec 5.1
+Sec 6.3,four effects account for ~0.157 MAE,Removed additive sum,Single-factor ablations need not be additive,results/ablation_results.csv
+Sec 3.4,362 drugs and 828 cell lines (single dev pool),374664 rows (cold-drug) / 376623 rows (cold-cell) / 2D-disjoint (double-cold),Exact protocol-specific dev pools verified in Cell 10,notebooks/MERIT_V3_Final.ipynb Cell 10
+Sec 6.6 & Fig. 9c,None separates from random,k-centre -0.809 vs random -0.809; prior-only -0.770; epistemic -0.669,Exact k=5 MAE reductions and CIs vs random,results/fewshot_adaptation_results.csv
+Sec 6.8 & Abstract,Dev 99.0% worst-decile only,Dev 99.0% and locked 84.4% (attainment 37/41 = 90.2%),Transparent locked-test reporting,results/conformal_results.csv
+Sec 6.5 & Limitation 4,3 underpowered comparators named,All 8 comparators requiring >41 drugs listed (45-192),Consistent with Table 7 MDE/drugs-needed column,Table 7; results/statistical_comparisons.csv
+References [2],Taehoon Heo,Taekyung Heo (May 2026 arXiv preprint),Verified against arXiv:2605.20885,arXiv record
+References (new),Inline URLs for DrEval & Tran and Klau,Formal BibTeX citations bernett2026dreval and tran2026review,Verified against Nature Communications (2026) and Pattern Recognition Letters (2026, vol. 199),Publisher DOI records

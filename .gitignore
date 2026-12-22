@@ -1,0 +1,8 @@
+MERIT_V3_EVERYTHING.zip
+*.pdf
+latex_overleaf.zip
+latex/*.aux
+latex/*.log
+latex/*.out
+latex/*.bbl
+latex/*.blg

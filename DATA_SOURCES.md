@@ -1,4 +1,4 @@
-﻿# Data sources and external resources
+# Data sources and external resources
 
 Compiled from the Rev 12 manuscript (`MERIT_V3_rev12_audited_LIGHT.pdf`, Sec. 3.1, Table 1, references), the final notebook (cells 2, 4, 8) and live checks of the Zenodo API on 2026-12-22. Items marked **[VERIFIED]** were checked online; **[PAPER]** comes from the manuscript only; **[NOTEBOOK]** from notebook code only.
 

@@ -1,0 +1,1203 @@
+\documentclass[pdflatex,sn-mathphys-num,oneside]{sn-jnl}
+
+\geometry{a4paper,left=1in,right=1in,top=1in,bottom=1in,bindingoffset=0mm,reversemp=false}
+
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{mathrsfs}
+\usepackage[title]{appendix}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{manyfoot}
+\usepackage{booktabs}
+\usepackage{algorithm}
+\usepackage{algorithmicx}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{placeins}
+
+\graphicspath{{figures/}}
+
+\theoremstyle{thmstyleone}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{lemma}[theorem]{Lemma}
+
+\theoremstyle{thmstyletwo}
+\newtheorem{example}{Example}
+\newtheorem{remark}{Remark}
+
+\theoremstyle{thmstylethree}
+\newtheorem{definition}{Definition}
+
+\raggedbottom
+
+\begin{document}
+
+\title[Potency-dominated error and entity-level reliability]{Sharp but mis-scaled: potency-dominated error, label-free routing limits, and entity-level reliability for cold-start drug-response prediction}
+
+\author*[1]{\fnm{Panchadip} \sur{Bhattacharjee}}\email{panchadip.mitblr2023@learner.manipal.edu}
+\author[1]{\fnm{Shreyansh} \sur{Avasthi}}\email{shreyansh1.mitblr2024@learner.manipal.edu}
+\author[1]{\fnm{Arya Abnish} \sur{Singh}}\email{arya.mitblr2024@learner.manipal.edu}
+\author[1]{\fnm{Shilpa} \sur{Ankalaki}}\email{shilpa.ankalaki@manipal.edu}
+
+\affil*[1]{\orgdiv{Manipal Institute of Technology Bengaluru}, \orgname{Manipal Academy of Higher Education}, \orgaddress{\city{Manipal}, \country{India}}}
+
+\abstract{Models trained to predict drug response are traditionally validated on random partitions, but deployed models need to cope with compounds and cell lines previously unseen. We explore where the source of cold-start error lies, what portion of the total amount of error any architecture without labels can recover, and how far a single prediction can go.
+
+Using 419,046 GDSC1/GDSC2 responses of 921 cell lines, 403 drug structures, 377 Bemis--Murcko scaffolds, and 57,175 multi-omics features, we employ a frozen cohort (SHA-256 recorded) and protocol-specific five-way entity-disjoint designs (fit / selection / calibration / evaluation / locked test) with fit-only preprocessing. Neural baselines use matched splits, preprocessing, and ensemble budgets (MSE ensembles for MLP and MolGraph-GIN; Gaussian $\beta$-NLL for MERIT-ECFP4 and MERIT-LM; Gaussian $\beta$-NLL plus drug-grouped ListNet and potency supervision for MERIT-PF and MERIT-CME) across five shift protocols. The Confirmation Plan is SHA-256 frozen before scoring the locked partition of 41 unseen drugs and 93 unseen cell lines under a single-access protocol (reusing a previously evaluated partition, as disclosed in Limitations). Inference relies on entity-cluster bootstraps, per-entity Wilcoxon tests with Holm correction, and Nemenyi tests on 362 held-out drugs.
+
+Under unseen-drug shift, 73.1\% of residual MSE (88.1\% on the label-conditioned in-range $\mathrm{IC}_{50}$ subset) is attributable to a single per-drug potency offset, compared with 15.4\% for unseen cell lines. This asymmetry remains consistent across all eleven evaluated architectures. Under the assumptions of Proposition~4, label-free routing cannot recover the orthogonal remainder. The learned router has an essentially one-dimensional gate space (principal component~1 explains 99.95\% of the variance) and shows no statistically significant improvement over unrouted potency factorisation ($\Delta = -0.0115$, 95\% CI $[-0.0364, +0.0127]$, $p_{\mathrm{Holm}} = 0.5431$). Tobit right-censoring did not improve in-range performance. Exploratory seed-matched ablations identify four components associated with lower cold-drug MAE: screen/domain conditioning ($+0.073$), chemical prior ($+0.038$), heteroscedastic uncertainty training ($+0.026$), and cross-modal FiLM ($+0.020$). Five labelled measurements per new drug reduce RMSE by 39.3\% (MAE by 45.5\%), against 43.2\% RMSE reduction in a within-sample consistency check of Theorem~1. Raw Gaussian heads produce narrow but mis-scaled intervals---90\% nominal intervals cover just 55.9\% of empirical data---yet yield lower risk--coverage AUC than evaluated baselines (AURC 1.537 for MERIT-PF against 1.758 for the multimodal MLP). Entity-level conformal prediction addresses the scaling issue, raising worst-decile entity coverage from 74.8\% to 99.0\% on development data and from 50.5\% to 84.4\% on the locked test (attainment 37/41 = 90.2\%, consistent with the 90\% guarantee). Zero-shot transfer to CTRPv2 (171,694 pairs) reaches 48.5\% of the GDSC within-drug cross-screen reference correlation; for compounds novel to GDSC, transfer is limited and point estimates sit close to the trivial baseline.
+
+Under drug shift, potency offsets dominate error, and cross-assay disagreement provides a reference scale (MAE 1.457 over 87,095 pairs). We identify useful architectural components, characterise the limitations of label-free routing, and evaluate few-shot correction and entity-level calibration. All negative results, including one pre-specified audit gate failure, are reported.}
+
+\keywords{Drug-response prediction \and Distribution shift \and Conformal prediction \and Uncertainty calibration \and Multi-omics \and Chemical language models \and Negative results}
+
+\maketitle
+
+\section{Introduction}\label{sec:intro}
+
+Predicting response to a novel compound in a cancer cell line is a core challenge of computational oncology, and the majority of published models give performance numbers for splits with rows from the same drug and the same cell line on both sides. That is not the application setting of such models. A screening programme asks questions about compounds it has never tested, and a translational programme asks questions about tissue it has never profiled. The two questions are not equally difficult, and they are not difficult for the same reasons.
+
+Previous studies have pointed out that the default metrics used in the field incentivise the wrong objective. Codic\`e et al.~\cite{codice2025} found that standard evaluation protocols can encourage models to optimise a spurious objective and not learn true generalisation. Heo~\cite{heo2026} found that global correlation in the drug-blind setting is driven entirely by between-drug differences in potency which a naive drug mean predictor picks up without learning anything specific to individual cells. We take that concern as a starting point, but make it quantitative: it is not a spurious effect to be avoided, but a variance component to be estimated, bounded, and then exploited.
+
+In this paper, we perform that analysis under a protocol defined a priori (Fig.~\ref{fig:fig01}). We contribute four pieces of knowledge, each with an assertion, an empirical validation, and its null or inconclusive outcome where there is one:
+\begin{enumerate}
+    \item \textbf{Architecture-scale error decomposition.} $73.1\%$ of unseen-drug MSE is explained by per-drug potency offset ($88.1\%$ when considering strictly in-range $\mathrm{IC}_{50}$s), $15.4\%$ is explained by unseen cell lines, and the decomposition is stable across all eleven architectures tested. This replicates and strengthens the known between-drug dominance results with a variance-component decomposition, an in-range check, and an architecture-invariance check.
+    \item \textbf{A label-free routing ceiling, stated conditionally and tested empirically.} Proposition~4 shows that a label-free observable-conditioned mixture router cannot recover the offset part of a novel drug orthogonal to training chemicals. Consistent with this bound, the router ties the potency factorisation baseline, the gate space is one-dimensional, and a four-arm Tobit audit finds no improvement on in-range rows.
+    \item \textbf{Exploratory mechanism attribution under matched computational setup.} Seed-matched single-factor ablations with switched-off pathways (differing by two allocated parameters, $0.00006\%$) separate four mechanisms associated with lower cold-drug error from five that are not---a stronger diagnostic than a single leaderboard ranking.
+    \item \textbf{Reliable predictive distributions for things that cannot be improved further.} We show that the raw predictive intervals are narrow (mis-scaled) yet useful for selective triage, quantitatively measure that with risk--coverage analysis, and fix the scale with a per-entity conformal procedure with finite-sample coverage guarantees. Theorem~1 turns the error decomposition into a closed-form formula for few-shot gain, checked in sample at $k=5$.
+\end{enumerate}
+
+A practical takeaway: when a new compound arrives, five labelled measurements reduce RMSE by 39.3\% (MAE by 45.5\%), entity-level conformal prediction intervals identify which compounds to mistrust, and no label-free routing layer compensates for either.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig01.png}
+\caption{MERIT-CME architecture and reliability layer. Multi-omics blocks (expression, mutation, copy number) and multi-view drug representations (ECFP4, RDKit 2D descriptors, 384-dimensional ChemBERTa-77M-MTR, optional 2D molecular graph) enter four zero-initialised residual experts around a shared potency-factorised anchor. A strictly label-free 14-dimensional router (novelty, modality masks, screen indicator, ensemble dispersion, prior magnitudes) mixes the experts with a warm-up-delayed fallback; no drug identity embedding is available to the router. Entity-aware conformal calibration is fitted on disjoint calibration entities and applied at 80/90/95\% nominal levels.}
+\label{fig:fig01}
+\end{figure}
+
+\FloatBarrier
+
+\section{Related work}\label{sec:related}
+
+\textbf{Models for drug responses.} DeepCDR~\cite{liu2020deepcdr}, GraphDRP~\cite{nguyen2022graphdrp}, GraTransDRP~\cite{chu2022gratransdrp}, TGSA~\cite{zhu2022tgsa}, and PaccMann~\cite{cadow2020paccmann} employ graph, attention, or multimodal encoders on omics and chemical inputs; MOLI~\cite{sharifi2019moli} integrates mutation, copy-number, and expression through modality-specific encoders; and DrugCell~\cite{kuenzi2020drugcell} ties prediction to a visible hierarchy of cellular subsystems so that attributions are anchored on named biology. Few-shot adaptation has also been applied to the problem in a direct fashion: TCRP~\cite{ma2021tcrp} meta-trains on cell lines and tunes to a new context with a few labelled samples, which is the empirical counterpart to the correction we prove in Theorem~1. These are typically evaluated on random or held-out cell-line splits---the regime where, according to Section~\ref{sec:error_anatomy}, the potency component contains the least signal for generalisation. Cross-dataset benchmarking efforts~\cite{partin2026benchmark} have demonstrated how unstable published rankings become under any change in evaluation protocol.
+
+\textbf{Positioning against recent benchmarks.} DrEval~\cite{bernett2026dreval} finds weak unseen-drug generalisation and strong simple baselines. Tran and Klau~\cite{tran2026review} likewise question the gains of complex models. MERIT complements these studies with residual variance decomposition, matched scaffold and double-cold tests, few-shot offset correction, and entity-level reliability. On our matched benchmark, CME improves on the multimodal MLP by $0.0495$ MAE in development and $0.1364$ on locked drugs (Holm $p=0.0309$ and $0.0194$). Different cohorts and metrics preclude a direct ranking against published scores. The locked partition was previously used; Section~\ref{sec:limitations} explains this limitation.
+
+\textbf{Evaluation critiques.} Codic\`e et al.~\cite{codice2025} frame the problem as specification gaming and propose combinations of aggregation strategies and split settings, while pointing out $\mathrm{IC}_{50}$ as a problematic label owing to its dependence on concentration range. Heo~\cite{heo2026} demonstrates that the drug-mean oracle drives much of the apparent ceiling in drug-blind prediction. Our contribution is complementary and quantitative: we measure the component both papers identify, show its architecture-invariance, prove the limit to what label-free methods can do about it, and provide the calibration tools that make the residual usable. We do not claim the asymmetry itself as a novelty.
+
+\textbf{Uncertainty, calibration, and conformal prediction.} Deep ensembles~\cite{lakshminarayanan2017} and heteroscedastic $\beta$-NLL training~\cite{seitzer2022betanll} are the predictive distributions we investigate. Section~\ref{sec:sharp_misscaled} distinguishes two qualities usually conflated: whether uncertainty ranks error correctly, and whether its scale is accurate, and disentangles the aleatoric and epistemic components in the manner of Kendall and Gal~\cite{kendall2017}. Default calibration of modern networks is poor~\cite{guo2017calibration}, and we score intervals using a proper scoring rule~\cite{gneiting2007proper} so that coverage cannot be purchased with interval width. Distribution-free split conformal prediction~\cite{vovk2005conformal,angelopoulos2023conformal} yields marginal coverage over exchangeable rows---exactly the assumption that breaks down when several hundred rows share a single drug---the regression setup of Lei et al.~\cite{lei2018regression} and jackknife+ of Barber et al.~\cite{barber2021jackknife} provide the distribution-free baseline, and the cluster- and group-weighted variations~\cite{dunn2023hierarchical} motivate the entity-level setup of Theorem~2. Conformal quantile regression~\cite{romano2019cqr} obtains adaptive interval widths by conformalising a quantile model; our normalised and ensemble-variance versions are its scale-based analogues. Risk--coverage analysis is derived from the selective prediction literature~\cite{elyaniv2010selective}, specifically in the deep network setting of Geifman and El-Yaniv~\cite{geifman2017selective}.
+
+\textbf{Chemical representations.} ECFP4 fingerprints~\cite{rogers2010ecfp} remain a solid default choice; pre-trained chemical language models, such as ChemBERTa-2~\cite{ahmad2022chemberta2}, yield the 384-dimensional embeddings used by MERIT-LM, MERIT-PF, and MERIT-CME, while larger chemical language models trained on hundreds of millions of SMILES strings~\cite{ross2022molformer} are another instantiation of the idea. We check at runtime that these embeddings are nonzero and actually exist instead of being silently absent. Message passing~\cite{gilmer2017mpnn} is the standard approach to graph encoding, and Graph Isomorphism Network~\cite{xu2019gin} its most expressive instantiation, which is why we use it as the base for the MolGraph-GIN family; self-supervised pre-training~\cite{hu2020pretraining} improves OOD generalisation for such encoders, but it was not employed here, hence our GIN arm assesses the architecture rather than pre-trained initialisation.
+
+\textbf{Pharmacogenomic resources and agreement between datasets.} PharmacoDB~\cite{smirnov2018pharmacodb} curates cell line screenings under common identifiers, and its second release~\cite{feizi2022pharmacodb2} contains PRISM~\cite{corsello2020prism}, NCI-60, and GDSC2---the path by which a multi-dataset external evaluation would be assembled. Agreement between independent screens is itself disputed: a re-analysis of GDSC versus the Cancer Cell Line Encyclopedia~\cite{ghandi2019ccle} revealed drug sensitivity measurements to be much less consistent than the matching molecular profiles~\cite{safikhani2017inconsistency}. This is why we take our cross-dataset replicate statistic to be a reference scale rather than a noise floor (Section~\ref{sec:label_audit}).
+
+\textbf{Evaluation integrity.} Leakage is a well-known and widespread cause of overstated results in machine learning applications across the board~\cite{kapoor2023leakage}; our response to it is the entity-disjoint protocol, structure identity auditing, and single-access locked testing of Section~\ref{sec:cohort}.
+
+\section{Cohort, splits, and evaluation protocol}\label{sec:cohort}
+
+\subsection{Data sources and provenance}\label{sec:data_sources}
+
+Four public resources are used, each associated with a version and a digest (Table~\ref{tab:provenance}).
+
+\textbf{Drug response.} GDSC1 and GDSC2~\cite{yang2013gdsc,iorio2016gdsc} were obtained from the curated DrEvalPy archives (Zenodo \url{https://doi.org/10.5281/zenodo.21807175}). GDSC1 and GDSC2 use different viability assays and negative controls~\cite{sanger_depmap_docs}. The prediction target is $\ln\mathrm{IC}_{50}$. Section~\ref{sec:label_audit} quantifies the cross-screen discrepancy.
+
+\textbf{Molecular and genomic features.} Expression, somatic mutations, and copy-number (GISTIC) data over cell lines indexed by Cellosaurus accession~\cite{bairoch2018cellosaurus}; SMILES over PubChem CIDs~\cite{kim2023pubchem} (100-dimensional SMILES vectors are present in the source archive and tested only in an auxiliary feature-view check, not in the primary benchmark models); and ChemBERTa-77M-MTR embeddings of 384 dimensions, confirmed to be non-zero at load.
+
+\textbf{External screen.} The CTRPv2 screening resource~\cite{seashore2015ctrp,rees2016ctrp} as distributed in the PharmacoDB-curated CTRPv2 PharmacoSet~\cite{feizi2022pharmacodb2} on Zenodo (\url{https://doi.org/10.5281/zenodo.21721747}, v1, 31 July 2026, CC BY 4.0). Five tables are used and each is MD5-verified. Because a newer version of the record exists, reproducing these exact digests requires the versioned DOI above.
+
+\textbf{Identifier mapping.} The released GDSC tables are keyed by COSMIC and Sanger identifiers and contain only a drug name as a compound identifier, whereas the cohort used here is keyed by Cellosaurus accessions and PubChem CIDs. An identifier-mapping step converts these released identifiers into Cellosaurus accessions and PubChem CIDs; repeating this mapping is required when rebuilding the cohort from the public GDSC release.
+
+\begin{table}[htbp]
+\caption{Data provenance and integrity. Every artefact the results depend on, with its version, the digest recorded for it, and the integrity check actually applied. ``Enforced'' means a mismatch aborts the run; ``recorded'' means the digest is written to the plan and compared but execution continues (see Section~\ref{sec:cohort_construction} and Limitation~13).}
+\label{tab:provenance}
+\begin{tabular}{@{}p{3.2cm}p{3.8cm}p{4.0cm}p{2.8cm}@{}}
+\toprule
+Artefact & Version / source & Digest & Check \\
+\midrule
+GDSC1 + GDSC2 responses & DrEvalPy archives (Zenodo 21807175) & MD5 \texttt{a338d837...629f}, \texttt{49dc1692...a11f} & Enforced on archives \\
+Frozen cohort (419,046 rows) & \texttt{frozen\_multimodal\_} \texttt{response\_cohort\_v1} & SHA-256 \texttt{27591b8f...c578} & Recorded; matches registered value \\
+ChemBERTa-77M-MTR & DeepChem/ChemBERTa-77M-MTR (384D) & SHA-256 \texttt{b5b72faa...7ea07} & Enforced; non-zero hard gate \\
+CTRPv2 PharmacoSet (5 tables) & Zenodo \texttt{10.5281/zenodo.21721747} v1, CC BY 4.0 & MD5 per table & Enforced \\
+Confirmation Plan & Frozen before locked scoring & SHA-256 \texttt{733fdae5...244f2} & Enforced; one scoring per SHA \\
+Locked rows, \texttt{drug\_held\_out} & 41 drugs, 44,382 rows & SHA-256 \texttt{a39a89d9...338eb} & Enforced \\
+Locked rows, \texttt{cell\_line\_held\_out} & 93 cells, 42,423 rows & SHA-256 \texttt{ad2567ba...06351} & Enforced \\
+Locked rows, \texttt{double\_cold} & $41 \times 93$, 4,498 rows & SHA-256 \texttt{47f6e6a4...b8ec3} & Enforced \\
+Model checkpoints & $M=3$ CV, $M=5$ locked & Config hash embedded per file & Enforced; unsigned checkpoints rejected \\
+Results manifest & 1,009 files & Signed & Enforced \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Cohort construction}\label{sec:cohort_construction}
+
+GDSC1 and GDSC2 tables are concatenated along with a screen flag and the cohort formed in a fixed order: identifiers are normalised; rows are kept only where $\ln\mathrm{IC}_{50}$ is finite and both identifiers are present; compounds pass the structure approval audit described below; responses are inner joined to approved structures (many to one); four cell lines with conflicting annotation are dropped (\texttt{CVCL\_0526}, \texttt{CVCL\_1330}, \texttt{CVCL\_1620}, \texttt{CVCL\_1843}); only cell lines with all three omics modalities are retained; both GDSC1 and GDSC2 responses are retained with the screen indicator $s$ (with GDSC1 taking precedence only if cell-line metadata conflict).
+
+\textbf{Structure approval.} A PubChem CID is included only if every row referencing it has a valid SMILES and all SMILES associated with it are identical. Thus, no compound is included based on a conflicting or ambiguous structure, which is relevant here because an entity-disjoint drug split can only be as sound as the underlying structure identity.
+
+The frozen cohort contains 419,046 drug--cell responses over 921 cell lines and 404 compounds corresponding to 403 distinct structures (two compounds have identical structures) and 377 Bemis--Murcko scaffolds, along with 57,175 multi-omics features before selection. Its SHA-256 digest is \texttt{27591b8f...}, registered in the Confirmation Plan. The results reported in this paper were produced from this frozen cohort file rather than rebuilt from the released tables; the digest matches the registered value, and Section~\ref{sec:limitations} states what that does and does not establish.
+
+\subsection{Label audit and reproducibility floor}\label{sec:label_audit}
+
+$94.7\%$ of rows passed a unit consistency check comparing $\ln\mathrm{IC}_{50}$ against $\ln(\mathrm{IC}_{50} \times 10^6)$ within tolerance $10^{-3}$; the remaining $5.3\%$ have missing/non-positive raw $\mathrm{IC}_{50}$ or rounding differences $\ge 10^{-3}$ and are retained because $\ln\mathrm{IC}_{50}$ is finite. Only $34.2\%$ of $\mathrm{IC}_{50}$ values fall within the tested concentration range: $65.3\%$ are right-censored above the maximum dose (median $10\,\mu\mathrm{M}$), and the remaining $0.5\%$ are left-censored below the minimum dose or lack finite dose bounds. Thus, for roughly two thirds of rows, the label is a bounded observation rather than an in-range measurement.
+
+Across 87,095 pairs of repeated GDSC1/GDSC2 screens, they agreed at global Spearman $\rho = 0.750$ (Pearson $0.813$) with $\mathrm{MAE} \approx 1.457~\ln\mathrm{IC}_{50}$; the corresponding within-drug macro Spearman correlation is $0.256$ across all overlapping pairs ($0.241$ on unseen-drug/shared-cell pairs), which serves as the cross-screen reference scale for external transfer (Section~\ref{sec:external_transfer}). This cross-assay discrepancy sets the reference scale for the paper; its origin lies in differing endpoint definitions. It is a cross-assay discrepancy rather than a within-assay replicate error: the two screens measure viability in different endpoints (see Section~\ref{sec:data_sources}), and GDSC2 readings are consistently higher, an effect documented in the literature~\cite{foy2024assays} and quantified in this paper as a mean difference of $+0.9114~\ln\mathrm{IC}_{50}$ ($2.49\times$ shift) over the matched pairs. Much of the $1.457$ is thus a calibration between two different assays rather than noise. It still is the appropriate reference scale for cross-screen agreement, which is what zero-shot external transfer is asked to achieve (Section~\ref{sec:external_transfer}), but it is not the proven lower bound of achievable error, and a within-assay replicate reproducibility floor would be tighter. Every cold-drug figure below should be interpreted against it for these reasons.
+
+\subsection{Splits and leakage control}\label{sec:splits}
+
+Entities are split into five disjoint roles---fit ($0.75$ of train entities), selection ($0.125$), calibration ($0.125$), evaluation, and locked test ($0.10$ of all entities)---with zero overlap invariants enforced along each protocol's held-out entity axis. Single-axis development partitions are protocol-specific: \texttt{drug\_held\_out} locks out 41 drug structures (44,382 rows) and develops on the remaining 374,664 rows (362 drugs across all 921 cell lines, retaining the cell lines held out by the separate cold-cell protocol with zero overlap on the 41 locked drugs); \texttt{cell\_line\_held\_out} locks out 93 cell lines (42,423 rows) and develops on the remaining 376,623 rows (828 cell lines across all 403 drug structures, with zero overlap on the 93 locked cell lines); and \texttt{scaffold\_held\_out} locks out $10\%$ of Bemis--Murcko scaffolds with zero scaffold overlap across all five roles. By contrast, \texttt{double\_cold} excludes both the 41 locked drug structures and the 93 locked cell lines simultaneously from its development pool and evaluates their crossed intersection (4,498 rows) as the locked double-cold test. Each protocol is evaluated under five-fold entity-grouped cross-validation alongside \texttt{in\_domain}.
+
+\textbf{Chemical separation} is audited rather than assumed. On cold-drug fold~0 there are zero shared PubChem CIDs, zero shared canonical SMILES, zero shared InChI keys, and zero shared ECFP4 hashes between fit and evaluation drugs, and zero shared Murcko scaffolds either within folds or between the locked test and development; scaffold splitting is the typical stress test for molecular generalisation~\cite{wu2018moleculenet}. Median nearest-neighbour Tanimoto similarity of the locked-test drugs to the development pool is $0.311$ (IQR $0.241$), with only four analogues at $\ge 0.70$, so the locked compounds are distant chemistry rather than near-duplicates of training compounds.
+
+\textbf{Cell-line separation.} Each Cellosaurus accession corresponds to exactly one alias in all three omics tables. The highest off-diagonal expression correlation between distinct Cellosaurus accessions is $0.9965$; while this rules out exact alias duplication, it indicates that closely related or parental/derivative cell-line pairs remain present across lines.
+
+\textbf{Target leakage.} A forbidden-column assertion rejects any genomics block containing $\ln\mathrm{IC}_{50}$, $\mathrm{IC}_{50}$, AUC, RMSE, Z-score, their CurveCurator variants, or the dose bounds, so no response-derived column can reach a feature matrix.
+
+\subsection{Preprocessing}\label{sec:preprocessing}
+
+Variance-based feature selection (2,048 expression, 1,024 mutation, 1,024 copy number), median imputation, and standardisation are fitted strictly on fit rows. On fold-0 cold-drug evaluation, fit-only preprocessing yields entity-balanced MAE $1.6410$ versus $1.6575$ for the training union, an improvement of $0.0165~\ln\mathrm{IC}_{50}$. Drug inputs are ECFP4 (2,048 bits) alone for MERIT-ECFP4, and ECFP4 + RDKit~\cite{landrum_rdkit} 2D descriptors + 384-dimensional ChemBERTa-77M-MTR (2,649 dimensions, $L_1$ norm 59,552.4, hard-gated as non-zero) for MERIT-LM, MERIT-PF, and MERIT-CME.
+
+\subsection{Statistics}\label{sec:statistics}
+
+All headline accuracy figures are entity-balanced MAE (macro-average over held-out entities), not row means. Intervals are bootstrapped with 2,000 draws of an entity-cluster bootstrap; double-cold is bootstrapped with a crossed two-way drug $\times$ cell pigeonhole cluster bootstrap whose resampling unit is the entity count rather than the pair count. Paired comparisons are made with per-entity Wilcoxon signed-rank tests with Holm correction across the full comparison family. Section~\ref{sec:benchmark} additionally introduces a Nemenyi post-hoc test taking each of the 362 held-out drugs as an independent benchmark instance, in the standard protocol for comparing many methods over many instances~\cite{demsar2006}.
+
+\subsection{Pre-specification and integrity records}\label{sec:prespec}
+
+Hypotheses, model weight hashes, and conformal constants were recorded in the Confirmation Plan, hashed (SHA-256 \texttt{733fdae5...}), and frozen before the locked test was scored. The locked test was scored once (access count $= 1$, logged \texttt{2026-12-07T17:10:51Z}) and repeat scoring is blocked programmatically; all checkpoints are config-signed and unsigned or zero-ChemBERTa checkpoints are rejected at load. Seeds are fixed and reported: cross-validation split 2027, locked split 42, ensemble members $\{0,1,2\}$ in cross-validation and $\{0,1,2,3,4\}$ for the locked test, and split-sensitivity seeds $\{2027, 3031, 4049\}$. All runs used one NVIDIA Tesla T4 (14.56~GB), Python 3.13.16, PyTorch 2.11.0~\cite{paszke2019pytorch}, NumPy 2.1.3~\cite{harris2020numpy}, SciPy~\cite{virtanen2020scipy}, and pandas 2.3.3. Algorithm~\ref{alg:eval} summarises the end-to-end pre-specified evaluation protocol.
+
+\begin{algorithm}[htbp]
+\caption{Pre-specified, leakage-controlled evaluation.}
+\label{alg:eval}
+\begin{algorithmic}[1]
+\State Build, hash, and freeze the cohort; record and compare its SHA-256 at load (Section~\ref{sec:limitations}).
+\State Partition entities into five disjoint roles; assert zero overlap across drugs, scaffolds, and cell lines, and audit chemical and transcriptomic near-duplication (Section~\ref{sec:splits}).
+\State Fit scalers, imputers, and feature selection strictly on fit rows; verify non-zero chemical language-model embeddings and assert that no response-derived column is present as a feature.
+\State Train equal-size, config-signed ensembles ($M=3$ in cross-validation, $M=5$ for the locked test); reject unsigned checkpoints.
+\State Develop using development out-of-fold predictions only; compute entity-balanced MAE across all five protocols.
+\State Calibrate seven conformal methods on calibration entities; evaluate coverage, Winkler score, and worst-decile entity coverage on evaluation entities.
+\State Record hypotheses, weight hashes, and conformal constants in a plan; hash it; freeze it.
+\State Score the locked test once; label every further analysis as post-confirmation.
+\end{algorithmic}
+\end{algorithm}
+
+\section{Methods}\label{sec:methods}
+
+\subsection{Training objectives, ensembling, and ablated mechanisms}\label{sec:objective}
+
+All neural families share the same splits, fit-only preprocessing, early stopping on validation MSE, and equal ensemble sizes ($M=3$ in cross-validation and ablations; $M=5$ in the locked confirmation, aggregated by the law of total variance). Their training objectives follow their architectural roles: the multimodal MLP and MolGraph-GIN are deterministic MSE-trained ensembles whose predictive variance for calibration diagnostics comes from ensemble variance plus fit-set residual variance; MERIT-ECFP4 and MERIT-LM use heteroscedastic Gaussian $\beta$-NLL ($\beta = 0.5$); and MERIT-PF and MERIT-CME add a drug $\times$ screen grouped ListNet ranking term normalised by $\log n_g$ plus explicit potency supervision ($w = 0.50$). Mini-batches are grouped by drug $\times$ screen (20--48 cell lines per drug), and the no-ListNet ablation uses the identical batch grouping with the loss weight set to zero.
+
+\textbf{Implementation of ablated mechanisms.} All nine single-factor ablations in Table~\ref{tab:ablations} are implemented as runtime switches or loss-weight flags on \texttt{MERITConditionalMultimodalExpertsV3} while keeping submodules allocated (hence the 2-parameter allocation delta does not imply identical active compute pathways): (i) \emph{domain conditioning} (\texttt{use\_domain\_conditioning}) passes the two-level GDSC1/GDSC2 screen one-hot vector $s_{\mathrm{oh}}$ to the potency and expert heads (switching it off zeroes $s_{\mathrm{idx}}$, so its gain primarily reflects assay-shift conditioning rather than purely architectural capacity); (ii) \emph{uncertainty training} (\texttt{use\_uncertainty}) trains the heteroscedastic variance head with Gaussian $\beta$-NLL rather than MSE (distinct from post-hoc conformal calibration); (iii) \emph{chemical prior} (\texttt{use\_chem\_prior}, $w_{\mathrm{potency}}$) computes the leave-one-structure-out Tanimoto-weighted potency retrieval anchor $P(d, s)$ and auxiliary potency loss; (iv) \emph{cell prior} (\texttt{use\_cell\_prior}) adds the learned cell-line offset $B(c)$; (v) \emph{cross-modal FiLM} (\texttt{use\_cross\_modal\_block}) enables Expert~2's FiLM--Hadamard interaction block; (vi) \emph{observable routing} (\texttt{use\_routing}) and \emph{uniform experts} (\texttt{uniform\_experts}) control the 14-dimensional label-free softmax gate; (vii) \emph{modality dropout} (\texttt{modality\_dropout\_p} $= 0.08$, \texttt{regime\_simulation\_prob}) randomly drops omics modalities during training (used by MERIT-CME and the \texttt{+ModDrop8} stress-test arms, whereas primary MERIT-LM and MERIT-PF use $0\%$ dropout); and (viii) \emph{grouped ListNet} sets the within-drug ranking loss weight to zero.
+
+\subsection{MERIT and MERIT-LM}\label{sec:merit_lm}
+
+Each modality---expression (2,048 features), mutation (1,024), copy number (1,024), the drug block, and a one-hot screen indicator---goes through a $\mathrm{Linear} \to \mathrm{LayerNorm} \to \mathrm{GELU}$ encoder with explicit modality masks and learned \texttt{[MASK]} tokens, followed by a pathway-grouped attention summary over the omics blocks. A heteroscedastic head emits a mean and a log-variance. MERIT-ECFP4 uses the fingerprint alone; MERIT-LM adds RDKit descriptors and the ChemBERTa embedding, isolating the contribution of pretrained chemistry at fixed architecture.
+
+\subsection{MERIT-PF: potency factorisation}\label{sec:merit_pf}
+
+MERIT-PF decomposes the response into a drug potency term, a cell offset, and a drug-specific range times an interaction. Potency for a query drug is retrieved from training drugs by scaled dot-product attention combined with a Tanimoto prior, under a strict leave-one-structure-out constraint so a drug can never retrieve itself. The retrieval dispersion feeds both the variance head and, later, the router (Algorithm~\ref{alg:merit_pf}).
+
+\begin{algorithm}[htbp]
+\caption{MERIT-PF forward pass.}
+\label{alg:merit_pf}
+\begin{algorithmic}[1]
+\State $z_d = \mathrm{MLP}([\mathrm{ECFP4}, \mathrm{RDKit2D}, \mathrm{ChemBERTa}_{384}])$.
+\State Retrieval weights $w = \mathrm{softmax}\!\left(q(z_d)k(z_b)^\top / \sqrt{h} + \lambda_T \mathrm{Tanimoto}(d, b)\right)$ over training structures $b \ne d$.
+\State Retrieved potency $r = \sum_b w_b P_b$; potency $P(d, s) = r + \mathrm{head}(z_d, r, \sqrt{\mathrm{Var}_w})$.
+\State Cell embedding $z_c$ and offset $B(c)$; interaction $T(z_c, z_d, s)$; drug range $S(d) = \mathrm{softplus}(\cdot)$.
+\State Mean $\mu = P + B + S \cdot T$; variance $\sigma^2 = \mathrm{head}(\cdot) + \omega\,\mathrm{Var}_w$.
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{MERIT-CME: zero-initialised experts and a label-free router}\label{sec:merit_cme}
+
+MERIT-CME has the MERIT-PF potency anchor identically and has four additional experts that predict zero-initialised residuals around it: a shared multimodal expert, a cross-modal FiLM--Hadamard interaction expert, a cold-drug chemical-prior expert, and a cold-cell context expert. As the residuals start at zero, MERIT-CME equals MERIT-PF at epoch~0 and thus avoids an expert variance explosion at initialisation. It is a small, densely routed mixture of experts in the spirit of Shazeer et al.~\cite{shazeer2017moe} with the critical distinction that the gate does not see any label-dependent signal.
+
+The router is intentionally handicapped as to drug identity. Its input is a strictly 14-dimensional label-free observable vector: leave-one-structure-out drug novelty, leave-one-cell-out cell novelty, modality masks, screen indicator, ensemble dispersion, and prior magnitudes. Drug and cell identity embeddings are omitted so the router cannot memorise training compounds on fit rows. Rather than forcing uniform expert weights, training applies self-supervised novelty and mask perturbations together with a soft $3\%$ dead-expert floor so that any routing uniformity reflects the problem itself rather than the regulariser. Routing is $w = \mathrm{Softmax}(\mathrm{Router}_{14}(z)/\tau)$ with warm-up delayed fallback and $\mu = p_{\mathrm{drug}} + p_{\mathrm{cell}} + \sum_k w_k e_k$.
+
+\subsection{Matched comparators}\label{sec:comparators}
+
+Seven comparator families have been reimplemented using the same splits, the same fit-only preprocessing, the same symmetric objective wherever applicable, and the same ensemble sizes: a protocol-appropriate per-entity trivial mean, a global mean, a $k$NN-additive entity prior, an ElasticNet linear model~\cite{pedregosa2011sklearn}, a GPU gradient-boosted tree ensemble~\cite{ke2017lightgbm} on PCA/SVD features, a multimodal concatenation MLP (deterministic MSE ensemble, without pathway attention, modality masks, or potency factorisation), and a 2D molecular-graph GINE network in the GraphDRP idiom with degree-normalised message passing, packed-graph edge indexing, and scatter max/mean readout. Section~\ref{sec:limitations} makes it clear that these are controlled reimplementations under matched budgets, not released checkpoints, and Section~\ref{sec:audit} reports that the graph baseline failed to pass its pre-specified competence gate.
+
+\subsection{Reliability layer}\label{sec:reliability}
+
+Because rows sharing a novel drug are strongly correlated through a common potency offset, row-level split conformal intervals under-cover difficult compounds, and zero-shot point predictions retain an unrecoverable offset component. We therefore pair the point predictor with entity-level split conformal calibration (Algorithm~\ref{alg:conformal}) and, when $k$ labelled cell lines are available for a new drug, an empirical-Bayes offset correction (Algorithm~\ref{alg:fewshot}).
+
+\begin{algorithm}[htbp]
+\caption{Entity-level split conformal.}
+\label{alg:conformal}
+\begin{algorithmic}[1]
+\Require $m$ calibration entities, scales $s_i$, within-entity target $q$, level $\alpha$.
+\State For each calibration entity $e$ compute row scores $t_i = |y_i - \hat{y}_i| / s_i$ and let $S_e$ be the $\min(\lceil (1-\alpha)(n_e+1) \rceil, n_e)$-th smallest (satisfying the $\lceil q n_e \rceil$-th quantile for $q = 1-\alpha$).
+\State Let $Q$ be the $\lceil (1-\alpha)(m+1) \rceil$-th smallest of $\{S_e\}$.
+\State For a new entity, output the interval $\hat{y} \pm Qs$.
+\end{algorithmic}
+\end{algorithm}
+
+Seven variations have been evaluated: constant split, normalised split, ensemble-variance, entity-cluster-weighted, entity exceedance Bonferroni, entity empirical double-quantile, and a novelty-Mondrian entity variation calibrating separately within Tanimoto novelty strata.
+
+\begin{algorithm}[htbp]
+\caption{Few-shot offset with empirical-Bayes shrinkage.}
+\label{alg:fewshot}
+\begin{algorithmic}[1]
+\State Estimate between-entity variance $\tau^2$ and within-entity variance $\sigma^2$ from out-of-fold residuals.
+\State For a new drug with $k$ measured responses $S$, compute $\bar{r}_S = \mathrm{mean}(y - \hat{y})$ over $S$.
+\State Set $\lambda = k\tau^2 / (k\tau^2 + \sigma^2)$.
+\State Predict $\hat{y}' = \hat{y} + \lambda \bar{r}_S$ for the drug's remaining cell lines.
+\end{algorithmic}
+\end{algorithm}
+
+Support and query cell lines are de-duplicated in order not to have the same cell line in both. Three support selection policies are compared: random, label-free $k$-centre transcriptomic diversity, and maximum epistemic disagreement.
+
+\section{Theoretical foundations and algorithms}\label{sec:theory}
+
+This section formalises the error decomposition and the few-shot correction (Theorem~\ref{thm:fewshot}), the entity-level conformal guarantee (Theorem~\ref{thm:conformal}), a floor on label-free correction that pins down the routing ceiling (Proposition~\ref{prop:ceiling}), the computational cost (Theorem~\ref{thm:complexity}), and a distribution-shift bound for the conformal layer (Theorem~\ref{thm:shift}). Proposition~\ref{prop:init} and Lemma~\ref{lem:power} state the initialisability property of MERIT-CME and the power calculation behind the locked test analysis; Proposition~\ref{prop:conformal_fewshot} is the conformal guarantee after few-shot correction. Algorithms~\ref{alg:train} and~\ref{alg:deploy} provide the training and deployment procedures and Algorithm~\ref{alg:crossfit} the corrected-interval procedure; together with Algorithms~\ref{alg:eval}--\ref{alg:fewshot} they cover the whole pipeline. Each result states its assumptions, practical interpretation, benchmark correspondence, and scope; Table~\ref{tab:theory_map} summarises these correspondences. Short proofs are provided inline and full proofs in Appendix~\ref{app:proofs}. None of the results is a convergence or generalisation bound for the neural networks themselves, and no such result is claimed. Assumptions are numbered A1--A14 throughout the section.
+
+\subsection{Setting and notation}\label{sec:notation}
+
+A drug (entity) $d$ has label-free inputs $X_d$ (ECFP4, RDKit 2D, ChemBERTa), a cell line $c$ has $X_c$ (omics), and $s$ is a screen indicator; write $X = (X_d, X_c, s)$. ``Label-free'' means a function of $X$ and of the frozen trained ensemble only, never of a response of the query entity. The anchor residual of row $i$ of entity $e$ is $r_{e,i} = y_{e,i} - \hat{y}_{e,i}$; $b_e$ is its per-entity offset and $\varepsilon_{e,i}$ the within-entity remainder, with $\tau^2 = \mathbb{E}[b^2]$, $\sigma^2 = \mathrm{Var}(\varepsilon)$, and $\rho = \tau^2 / (\tau^2 + \sigma^2)$, as in the experiments.
+
+The ANOVA on out-of-fold residuals of MERIT-CME provides $\hat{\tau}^2 = 4.042$ and $\hat{\sigma}^2 = 1.511$ (Table~\ref{tab:anatomy}); hence $\hat{\rho} = 0.728$. The crossed two-way decomposition of the same residuals provides a drug-offset share of $0.7274$, so for a single model the two estimators agree to within $0.0005$. The $73.1\%$ reported in Section~\ref{sec:error_anatomy} is the corresponding ANOVA share for MERIT-PF ($0.7314$; its crossed share is $0.7310$). Closed-form expressions below are computed using MERIT-CME's $\hat{\tau}^2$ and $\hat{\sigma}^2$, because those are the quantities used in the correction. There are $m$ calibration entities with $n_e$ rows each, and entities are drawn from the same population as the new entity unless otherwise stated (Theorem~\ref{thm:shift}).
+
+\textbf{Entity coverage.} For an entity $e$ with rows $I_e$ and scaled residuals $t_i = |y_i - \hat{y}_i| / s_i$, let the interval be $\hat{y}_i \pm Q s_i$ and define the entity coverage $\mathrm{cov}_e(Q) = n_e^{-1} |\{i \in I_e : t_i \le Q\}|$. Entity-balanced coverage is $N_{\mathrm{ev}}^{-1} \sum_e \mathrm{cov}_e$ over the $N_{\mathrm{ev}}$ evaluation entities. Worst-decile coverage is the mean of the lowest decile of per-entity coverages: with $k = \lceil 0.10 N_{\mathrm{ev}} \rceil$ it is the mean of the $k$ smallest $\mathrm{cov}_e$, not the 10th percentile. The within-entity level is $q = 1 - \alpha$, so it tracks the nominal level: $q = 0.90$ in the $90\%$ rows reported throughout, and $0.80$ and $0.95$ in the other rows of Table~\ref{tab:conformal_dev}.
+
+\subsection{Formal results}\label{sec:formal_results}
+
+\textbf{Assumptions.} \textbf{A1} (offset plus noise): for a new drug, $r_i = b + \varepsilon_i$ with $\mathbb{E}[b^2] = \tau^2 < \infty$, $\mathbb{E}[\varepsilon_i \mid b] = 0$, $\mathrm{Var}(\varepsilon_i \mid b) = \sigma^2$, and the $\varepsilon_i$ independent given $b$. \textbf{A2} (disjoint support): the $k$ support rows and the query row belong to the same drug with distinct cell lines, so their noise terms are independent. \textbf{A3}: $\tau^2$ and $\sigma^2$ are known (their estimation is studied in Corollary~\ref{cor:shrinkage}).
+
+\begin{theorem}[Error decomposition and few-shot correction]\label{thm:fewshot}
+Under A1--A3:
+\begin{enumerate}
+\item[(a)] With no support, $\mathrm{MSE}(0) = \tau^2 + \sigma^2$ and the between-entity share is
+\[
+\rho = \frac{\tau^2}{\tau^2 + \sigma^2}.
+\]
+\item[(b)] For the corrected prediction $\hat{y}' = \hat{y} + \lambda \bar{r}_S$, where $\bar{r}_S$ is the mean residual of the $k$ support rows,
+\[
+\mathrm{MSE}(\lambda) = \sigma^2 + (1-\lambda)^2\tau^2 + \frac{\lambda^2\sigma^2}{k}.
+\]
+\item[(c)] $\mathrm{MSE}(\lambda)$ is uniquely minimised at
+\[
+\lambda^* = \frac{k\tau^2}{k\tau^2 + \sigma^2}, \qquad
+\mathrm{MSE}(\lambda^*) = \sigma^2 + \frac{\tau^2\sigma^2}{k\tau^2 + \sigma^2}.
+\]
+\item[(d)] The relative MSE reduction and the relative root-MSE reduction are
+\[
+\mathrm{RelMSE}(k) = \rho \cdot \frac{k\rho}{k\rho + 1 - \rho}, \qquad
+\mathrm{RRMSE}(k) = 1 - \sqrt{1 - \mathrm{RelMSE}(k)},
+\]
+which are strictly increasing in $k$, with $\mathrm{RelMSE}(\infty) = \rho$ and $\mathrm{RRMSE}(\infty) = 1 - \sqrt{1 - \rho}$.
+\end{enumerate}
+\end{theorem}
+
+\begin{corollary}[Sensitivity to misestimated shrinkage]\label{cor:shrinkage}
+For any $\lambda$,
+\[
+\mathrm{MSE}(\lambda) - \mathrm{MSE}(\lambda^*) = (\lambda - \lambda^*)^2\left(\tau^2 + \frac{\sigma^2}{k}\right).
+\]
+The excess error is exactly quadratic in the shrinkage error, so plugging in estimated variance components degrades the correction only at second order.
+\end{corollary}
+
+\textit{Interpretation.} The error of a new drug is mostly one unknown number; measuring a handful of its responses estimates that number, and the optimal estimator is the mean support-residual shrunk toward zero. At $\hat{\tau}^2 = 4.042$ and $\hat{\sigma}^2 = 1.511$, $\lambda^* = 0.930$ at $k=5$, so the correction is very close to subtracting the mean support residual.
+
+\textit{Link to benchmarks.} With these variance components, (d) gives $\mathrm{RRMSE}(5) = 43.18\%$ at $k=5$; the observed reduction across 362 unseen drugs is $39.34\%$, a gap of $3.84$ percentage points (Table~\ref{tab:anatomy}, Fig.~\ref{fig:fig09}a). The observed figure is an RMSE reduction, matching the estimand of (d); the MAE-based reduction at the same $k$ is $45.45\%$, above the closed form, so the sign of the gap is metric-dependent. The optimal shrinkage increases from $\lambda = 0.73$ at $k=1$ to $0.96$ at $k=10$, as (c) demands (Fig.~\ref{fig:fig09}b).
+
+\textit{Scope.} Homoscedastic, independent noise and a single scalar offset per drug (A1--A2). The variance components have been estimated on the same residual pool used for evaluation, so the agreement is a consistency check, not an out-of-sample validation (Section~\ref{sec:fewshot_results}). The direction of the shortfall is consistent with heavier-tailed offsets than A1 allows; Section~\ref{sec:sharp_misscaled} finds heavy-tailed standardised residuals for the MERIT heads (Fig.~\ref{fig:fig10}c), though a direct test of this explanation remains to be done. With a common $\lambda$ and drug-specific noise variances $\sigma_d^2$, $\mathrm{MSE}(\lambda)$ is a function of the noise only via its average $\sigma^2$, so heteroscedastic noise alone does not explain the shortfall.
+
+\begin{proof}
+The error of a new row is $(1-\lambda)b + \varepsilon_q - \lambda\bar{\varepsilon}_S$, whose second moment gives (b); differentiation gives (c); substitution gives (d); and Corollary~\ref{cor:shrinkage} follows because $\mathrm{MSE}(\lambda)$ is a quadratic with curvature $2(\tau^2 + \sigma^2/k)$. Full proof: Appendix~\ref{app:thm1}.
+\end{proof}
+
+\textbf{Assumptions.} \textbf{A4} (entity exchangeability): the $m$ calibration entities and the new entity are exchangeable; rows within an entity may be arbitrarily dependent. \textbf{A5} (fixed scorer): the predictor $\hat{y}$ and the scales $s_i$ are fixed functions of row inputs, determined without using the calibration or test entities. \textbf{A6} (entity score): for entity $e$ with rows $t_i = |y_i - \hat{y}_i|/s_i$, $S_e$ is the $\lceil (1-\alpha)(n_e + 1)\rceil$-th smallest $t_i$, capped at $n_e$---the finite-sample version used in the implementation, which is the $\lceil q n_e \rceil$-th smallest up to the usual $+1$ correction and is slightly conservative.
+
+\begin{theorem}[Entity-level conformal guarantee]\label{thm:conformal}
+Let $q \in (0,1]$, $\alpha \in (0,1)$. Under A4--A6, define the entity score $S_e$ as in A6 and $Q$ as the $\lceil (1-\alpha)(m+1)\rceil$-th smallest of $S_1, \dots, S_m$ ($Q = +\infty$ if the index exceeds $m$). Then for a new entity
+\[
+\mathbb{P}\!\left(\mathrm{cov}_{\mathrm{new}}(Q) \ge \lceil q n_{\mathrm{new}} \rceil / n_{\mathrm{new}}\right) \ge 1 - \alpha.
+\]
+If the scores $S_1, \dots, S_m, S_{\mathrm{new}}$ are almost surely distinct, the probability is at most $1 - \alpha + 1/(m+1)$.
+\end{theorem}
+
+\textit{Interpretation.} The guarantee attaches to the drug rather than the row, so it survives the strong within-drug dependence that breaks row-level split conformal when hundreds of rows share one drug offset. Its estimand is the fraction of entities attaining the nominal within-entity level---the quantity reported as the attainment fraction in Table~\ref{tab:conformal_dev} and Table~\ref{tab:conformal_locked}---and not the entity-balanced or worst-decile coverage, which are empirical summaries.
+
+\textit{Link to benchmarks.} At $90\%$ nominal on development data, constant (row-level) split conformal attains $0.9695$ entity-balanced coverage but only $0.7480$ in the worst decile of entities; the entity empirical double-quantile and entity-exceedance Bonferroni constructions attain worst-decile coverage of $0.9904$ and $0.9998$ at Winkler scores of $12.765$ and $16.568$ against $9.742$ (Table~\ref{tab:conformal_dev}, Fig.~\ref{fig:fig12}). Algorithm~\ref{alg:conformal} is the entity double-quantile construction, for which the theorem is proved; and the entity-exceedance Bonferroni construction (which uses an outer order statistic at $\alpha/2$ and is marked Yes) and the cluster-weighted and novelty-Mondrian constructions (marked Partial in Table~\ref{tab:conformal_dev} because they are not shown to satisfy the order-statistic condition of Remark~\ref{rem:variants}). On the hash-frozen locked test, the empirical result is consistent with the guarantee: the double-quantile attains the nominal level for $37/41 = 0.9024$ of the locked drugs (Clopper--Pearson $95\%$ interval $[0.769, 0.973]$), against the $0.90$ lower bound of Theorem~\ref{thm:conformal} (Table~\ref{tab:conformal_locked}, Section~\ref{sec:conformal_results}).
+
+\textit{Scope.} The guarantee is marginal over entities, including the draw of the calibration entities. It does not imply row-level or conditional coverage, nor the empirically observed worst-decile coverage. Exchangeability across drugs is assumed (Theorem~\ref{thm:shift}). The combination of the few-shot correction in Theorem~\ref{thm:fewshot} with intervals calibrated on uncorrected residuals is out of scope; Proposition~\ref{prop:conformal_fewshot} covers the corrected case under its own assumptions.
+
+\begin{proof}
+$S_{\mathrm{new}} \le Q$ iff at least $\lceil q n_{\mathrm{new}} \rceil$ rows of the new entity satisfy $t_i \le Q$, because $S_{\mathrm{new}}$ is the corresponding order statistic of its own $t_i$. Under A5 each $S_e$ is the same measurable function of entity $e$'s data; by A4 the $m+1$ entities are exchangeable, so $S_1,\dots,S_m,S_{\mathrm{new}}$ are exchangeable. For exchangeable scalars with $\kappa = \lceil (1-\alpha)(m+1)\rceil$, $\mathbb{P}(S_{\mathrm{new}} \le S_{(\kappa)}) \ge \kappa/(m+1) \ge 1-\alpha$. With distinct scores the rank is exactly uniform, yielding $\mathbb{P} < 1 - \alpha + 1/(m+1)$. Extended proof: Appendix~\ref{app:thm2}.
+\end{proof}
+
+\begin{corollary}[Link to worst-decile coverage]\label{cor:worst_decile}
+Set $\alpha = 0.10$ and $q = 0.90$. Then the expected proportion of new entities that satisfy $\mathrm{cov}_e \ge 0.90$ is at least $90\%$, meaning that the population 10th percentile of entity coverage is at least $0.90$. The worst-decile coverage of Table~\ref{tab:conformal_dev} is a sample summary of the same lower tail, while the attainment fraction with its Clopper--Pearson interval is a direct estimate of the quantity bounded by the theorem.
+\end{corollary}
+
+\begin{corollary}[All-rows guarantee]\label{cor:all_rows}
+With $q=1$ the entity score is $S_e = \max_{i \in I_e} t_i$ and $\mathbb{P}(\text{every row of the new entity is covered}) \ge 1 - \alpha$.
+\end{corollary}
+
+\begin{remark}[Which variants are covered]\label{rem:variants}
+Theorem~\ref{thm:conformal} applies to any construction in which $Q$ is the $\lceil (1-\alpha)(m+1)\rceil$-th order statistic of an entity score that is a fixed function of that entity's own scaled residuals. The entity double-quantile construction (Algorithm~\ref{alg:conformal}) uses the same level $1-\alpha$ both within and across entities; the maximum-score construction is $q=1$ (Corollary~\ref{cor:all_rows}). The cluster-weighted variant uses a weighted quantile with entity weights $1/(m n_e)$ as the outer order statistic; the exceedance-Bonferroni variant uses the outer order statistic at $\alpha/2$ for a $(1-\alpha/2)^2$ lower bound; the novelty-Mondrian variant computes a global entity-weighted quantile and then stratum-specific quantiles over two novelty bins separated at the median. A construction that applies a row-wise Bonferroni correction conditional on a data-dependent $Q$ is not covered, because the union bound is taken conditional on $Q$. In Table~\ref{tab:conformal_dev}, \emph{Yes} refers to constructions satisfying the above condition, \emph{Partial} refers to the ones not shown to satisfy it, and \emph{No} to row-level constructions.
+\end{remark}
+
+\begin{proposition}[Entity conformal after $k$-shot correction]\label{prop:conformal_fewshot}
+Assume A4 and that $\hat{y}$, $s_i$, and the shrinkage weight $\lambda$ are fixed and determined without using the calibration or test entities. For each entity $e$ with $n_e > k$, draw a support set $U_e \subset I_e$ of $k$ rows uniformly at random, independently across entities, and define for $i \in I_e \setminus U_e$
+\[
+\hat{y}'_i = \hat{y}_i + \lambda \bar{r}_{U_e}, \qquad
+t'_i = \frac{|y_i - \hat{y}'_i|}{s_i},
+\]
+and the entity score $S'_e$ as the $\lceil q(n_e - k)\rceil$-th smallest $t'_i$ over $I_e \setminus U_e$. Let $Q'$ be the $\lceil (1-\alpha)(m+1)\rceil$-th smallest of $S'_1,\dots,S'_m$. Then
+\[
+\mathbb{P}(S'_{\mathrm{new}} \le Q') \ge 1 - \alpha.
+\]
+\end{proposition}
+
+\begin{proof}
+$S'_e$ is a fixed measurable function of $(\mathrm{data}_e, U_e)$. The pairs $(\mathrm{data}_e, U_e)$ are exchangeable across entities because the entities are exchangeable (A4) and the $U_e$ are i.i.d.\ draws independent of the data. The conclusion follows as in Theorem~\ref{thm:conformal}. The guarantee requires $\lambda$ to come from entities disjoint from the calibration set. Cross-fitting---half the calibration entities estimate $\lambda$, the other half calibrate $Q'$---is the clean way to implement this, at the cost of fewer calibration entities. The procedure is stated as Algorithm~\ref{alg:crossfit}; it was not run on these data.
+\end{proof}
+
+\textbf{Assumptions.} \textbf{A7} (frozen, label-free correction): the correction $g$ and every router weight and expert output are measurable functions of $X$, with trained weights fixed and independent of the new entity's responses; this includes any mixture $\sum_k w_k(X) e_k(X)$. The unit-and-leakage verification confirms A7 for all eleven families (\texttt{all\_unit\_and\_leakage\_checks\_passed}, Section~\ref{sec:audit}). \textbf{A8} (conditionally centred noise): $r = b + \varepsilon$ with $\mathbb{E}[\varepsilon \mid X, b] = 0$ and $\mathrm{Var}(\varepsilon) = \sigma^2$. \textbf{A9}: $\mathbb{E}[b^2] = \tau^2 < \infty$.
+
+\begin{proposition}[Zero-shot label-free routing ceiling]\label{prop:ceiling}
+Let $\zeta(X) = \mathbb{E}[b \mid X]$ and decompose a novel drug's offset as $b = b_\parallel + b_\perp$ with $b_\parallel = \zeta(X)$ and $b_\perp = b - \zeta(X)$. Write $\tau_\parallel^2 = \mathbb{E}[\zeta(X)^2]$ and $\tau_\perp^2 = \mathbb{E}[\mathrm{Var}(b \mid X)]$, so $\tau^2 = \tau_\parallel^2 + \tau_\perp^2$. For any label-free correction $g$, in particular any router mixture,
+\[
+\mathbb{E}\!\left[(r - g(X))^2\right] = \tau_\perp^2 + \mathbb{E}\!\left[(\zeta(X) - g(X))^2\right] + \sigma^2 \ge \tau_\perp^2 + \sigma^2,
+\]
+with equality iff $g = \zeta$ almost surely. Consequently:
+\begin{enumerate}
+\item[(i)] No label-free architecture reduces more than $\tau_\parallel^2$ of the offset variance, and $b_\perp$ is unchanged.
+\item[(ii)] For label-free predictors with corrections $g_1, g_2$,
+\[
+\mathrm{MSE}(g_1) - \mathrm{MSE}(g_2) \le \mathbb{E}\!\left[(\zeta(X) - g_1(X))^2\right],
+\]
+the residual headroom of $g_1$.
+\end{enumerate}
+\end{proposition}
+
+\begin{corollary}[Upper bound on the unrecoverable offset]\label{cor:ceiling_bound}
+For every frozen label-free predictor $g_j$---here each of the eleven families, all of which satisfy A7---define $\tau_j^2 := \mathbb{E}[(b - g_j(X))^2]$. Then $\tau_\perp^2 \le \tau_j^2$, and hence
+\[
+\tau_\perp^2 \le \min_j \tau_j^2.
+\]
+\end{corollary}
+
+\begin{remark}[Reading of Proposition~\ref{prop:ceiling}]\label{rem:ceiling}
+This is an identifiability claim, not a no-free-lunch bound. It does not preclude gains in case of compound shift, where the experts differ in how they cope with simultaneous drug and cell novelty---that is, where the router reallocates mass (Section~\ref{sec:ceiling_results}). The tie between MERIT-CME and MERIT-PF may be consistent with MERIT-PF already being close to the label-free optimum $\zeta(X)$, but equally with routing not finding the available headroom; the data cannot distinguish the two.
+\end{remark}
+
+\textit{Interpretation.} Regardless of what the router does with chemical novelty, omics availability, or ensemble dispersion, it cannot predict the portion of a new drug's offset that is not determined by those inputs. Labels from the drug itself (Theorem~\ref{thm:fewshot}) must predict that portion. This is the formal interpretation of the ceiling appearing in Sections~\ref{sec:results} and~\ref{sec:discussion}.
+
+\textit{Link to benchmarks.} MERIT-CME minus MERIT-PF is $-0.0115~\ln\mathrm{IC}_{50}$ $[-0.0364, +0.0127]$, $p_{\mathrm{Holm}} = 0.5431$ (Table~\ref{tab:paired_cv}); removing routing changes MAE by $+0.0020$ and forcing uniform experts changes it by $-0.0011$ (Table~\ref{tab:ablations}); the gate space is one-dimensional (PC1 $99.95\%$, Fig.~\ref{fig:fig05}); on the locked test the difference is $-0.0068$ $[-0.0512, +0.0392]$, $p_{\mathrm{Holm}} = 0.5464$ with a minimum detectable effect of $0.067$ (Table~\ref{tab:locked}); on drugs novel to GDSC, MERIT-PF, MERIT-CME, and the per-entity trivial mean have overlapping intervals on CTRPv2 ($0.0813$, $0.0813$, and $0.0783$ respectively; Table~\ref{tab:ctrp}); and Gate~5 is a declared tie (Table~\ref{tab:gates}). The router reassigns mass only under compound double-cold shift (Expert~2 goes down from $0.92$ to $0.76$).
+
+\textit{Scope.} The bound is not a prediction of equality. Corollary~\ref{cor:ceiling_bound} is evaluated on the per-entity residuals of all eleven families (Appendix~\ref{app:cor4}): the debiased estimates range from $4.0443$ $[3.2927, 4.8061]$ for MERIT-CME to $6.1198$ for MolGraph-GIN, so $\tau_\perp^2 \le 4.0443$. Against the global mean, which conveys no drug-specific information ($5.2267$), the families have removed $1.1824$ of offset variance, $22.6\%$ of the global mean's offset variance, and that portion is demonstrably label-free recoverable. The bound is an upper bound on the unrecoverable portion, so it only constrains the remaining label-free headroom to $[0, 4.0443]$: it is consistent with MERIT-PF lying near the label-free optimum $\zeta(X)$ and equally consistent with every architecture tested lying far from it, and it should not be interpreted as an estimate of the ceiling. On the MSE scale, the paired $\mathrm{CME} - \mathrm{PF}$ difference is $-0.0852$ $[-0.2728, +0.0749]$, consistent with the entity-balanced MAE tie, providing a quantitative link to the benchmark. A8 treats the within-drug remainder as unpredictable from $X$; if cell-specific effects remain predictable, the decomposition holds only for the drug-constant component. It does not apply to few-shot corrections, which use labels.
+
+\begin{proof}
+Orthogonality of conditional expectation, applied twice (once to $\varepsilon$, once to $b - \zeta(X)$). Full proof: Appendix~\ref{app:prop4}.
+\end{proof}
+
+\textbf{Assumptions.} \textbf{A10} (dense, constant-depth networks): each encoder, expert, and head is a constant-depth stack of dense layers, so a forward and backward pass for one row costs $\Theta(P_f)$ with $P_f \le P$ the number of weights traversed. \textbf{A11} (retrieval bank): the potency bank contains $n_b$ training structures with $h$-dimensional keys; retrieval is computed once per drug $\times$ screen group, and each such group has at least $g_{\min} = 20$ rows. \textbf{A12}: ensemble members are trained sequentially.
+
+\begin{theorem}[Computational complexity]\label{thm:complexity}
+Let $N$ be the number of fit rows, $E$ the epochs, $M$ the ensemble size, $B$ the batch size, $F = 57{,}175$ the raw feature count, and $n_w = 32$ the number of 64-bit words of a 2,048-bit fingerprint.
+\begin{enumerate}
+\item[(a)] Training time is $\mathcal{O}\!\left(ME\left(NP_f + N n_b h / g_{\min}\right)\right)$; memory is $\mathcal{O}(P + B h L + n_b h)$ per member plus $\mathcal{O}(MP)$ to store the ensemble.
+\item[(b)] Fit-only variance filtering costs $\mathcal{O}(NF)$.
+\item[(c)] Inference costs $\mathcal{O}(MP_f)$ per (drug, cell) row plus $\mathcal{O}(n_b(h + n_w))$ once per new drug.
+\item[(d)] The few-shot correction costs $\mathcal{O}(k)$ per drug and $\mathcal{O}(1)$ per query row, plus a one-off $\mathcal{O}(N_{\mathrm{oof}})$ to estimate $\tau^2$ and $\sigma^2$.
+\item[(e)] Entity-level conformal calibration costs $\mathcal{O}\!\left(\sum_e n_e \log n_e + m \log m\right)$ time and $\mathcal{O}(m)$ memory; each interval then costs $\mathcal{O}(1)$.
+\item[(f)] A $B_{\mathrm{boot}}$-draw entity bootstrap costs $\mathcal{O}(B_{\mathrm{boot}} m)$.
+\end{enumerate}
+\end{theorem}
+
+\textit{Interpretation.} Cost is dominated by the networks themselves, and scales linearly in parameters, rows, epochs, and ensemble size. The retrieval cost is amortised across the $\ge 20$ rows per drug group, and the reliability layer costs negligibly in inference.
+
+\textit{Link to benchmarks.} Table~\ref{tab:efficiency} gives the measured counterparts on one Tesla T4. MERIT-CME has the largest parameter count (3,080,126) and the longest cold-drug ensemble training time ($194.3\,\mathrm{s}$) of the eleven families; MERIT-PF is second in both metrics (2,805,960). Inference throughput falls from $2.71\mathrm{M}$ rows/s for the multimodal MLP to $0.89\mathrm{M}$ rows/s for MERIT-CME, and peak GPU memory rises from $239\,\mathrm{MB}$ to $327\,\mathrm{MB}$---a $3.0\times$ throughput cost and a $1.4\times$ memory cost for $0.0494~\ln\mathrm{IC}_{50}$ of cold-drug MAE over the multimodal MLP. Because the ablation arms disable modules via runtime switches while keeping submodules allocated (differing by two allocated parameters out of 3,080,126, $0.00006\%$), equal allocated parameter counts do not imply identical active compute pathways. Among the MERIT variants and the MLP, more accurate models are also larger and slower ones, so those figures do not distinguish capacity from architecture; the matched-parameter ablations of Table~\ref{tab:ablations} address that question.
+
+\textit{Scope.} Asymptotic operation counts under A10--A12. The wall-clock, throughput, and memory figures in Table~\ref{tab:efficiency} are single-device measurements on one accelerator and are not portable performance claims.
+
+\begin{proof}
+Operation counting, per stage (Appendix~\ref{app:thm5}).
+\end{proof}
+
+\textbf{Assumptions.} \textbf{A13}: the calibration entity scores $S_1, \dots, S_m$ are i.i.d.\ from $P$, and $Q$ is as in Theorem~\ref{thm:conformal}. \textbf{A14}: the new entity's score $S_{\mathrm{new}} \sim P'$ is independent of the calibration scores, with total-variation distance $\mathrm{TV}(P, P') \le \delta$.
+
+\begin{theorem}[Entity-level coverage under distribution shift]\label{thm:shift}
+Under A13--A14,
+\[
+\mathbb{P}(S_{\mathrm{new}} \le Q) \ge 1 - \alpha - \delta.
+\]
+If calibration and test entities are partitioned into strata (for example chemical-novelty quintiles) and $Q$ is computed within each stratum from its own calibration entities, the same bound holds within stratum $j$ with $\delta_j$ the within-stratum total-variation distance.
+\end{theorem}
+
+This is the entity-level counterpart of the weighted-conformal treatment of covariate shift~\cite{tibshirani2019covariateshift}; the shift is measured between the entity populations rather than the covariate distributions.
+
+\textit{Interpretation.} Entity-level coverage deteriorates at most linearly with the total-variation distance between the calibration and deployment drug populations. Stratified calibration helps only to the extent that it reduces the within-stratum total-variation distance.
+
+\textit{Link to benchmarks.} Cold-drug error is non-monotone in chemical novelty and only spikes in the most novel quintile, where it is reasonable to expect a shift in the score distribution (Fig.~\ref{fig:fig14}). Novelty-Mondrian achieves only $0.8380$ worst-decile coverage against $0.9904$ for the double-quantile version (Table~\ref{tab:conformal_dev}), so stratification alone was not sufficient for tail coverage. Across the frozen partition, double-quantile attainment is $1.0000$ on development evaluation drugs and $0.9024$ on the locked test (worst-decile coverage $0.9904 \to 0.8438$, Table~\ref{tab:conformal_locked}); because $0.9024 \ge 0.90$, the locked attainment satisfies the Theorem~\ref{thm:shift} lower bound $1 - \alpha - \delta$ even at $\delta = 0$, and the higher development figure reflects finite-sample conservatism rather than an estimate of $\delta$.
+
+\textit{Scope.} A worst-case bound with no claim of tightness; it assumes i.i.d.\ calibration entities (a stronger condition than A4) and provides no coverage for shifts in the within-entity structure.
+
+\begin{proof}
+Condition on the calibration scores and compare $P'$ and $P$ at the fixed threshold $Q$ (Appendix~\ref{app:thm6}).
+\end{proof}
+
+\begin{proposition}[Non-degradation at initialisation]\label{prop:init}
+If the output layers of the four residual experts are zeroed at initialisation, then $\mu_{\mathrm{CME}}(x) = \mu_{\mathrm{PF}}(x)$ for all $x$; the gradient with respect to the expert output layers is generally non-zero; and the gradients with respect to the inner expert layers and the router are zero.
+\end{proposition}
+
+The model, therefore, starts at the unrouted loss and can move away from it only via the expert output layers, which explains the early stability of MERIT-CME described in Section~\ref{sec:merit_cme}. This does not imply that the trained CME is no worse than PF: CME is inferior to PF in cell-line shift ($0.9362$ against $0.9319$, Table~\ref{tab:dev_cv}). Proof: Appendix~\ref{app:prop7}.
+
+\begin{lemma}[Power, MDE, and drugs needed]\label{lem:power}
+For a paired entity-level contrast with the per-entity SD of the difference $s_\Delta$, at two-sided significance level $\alpha = 0.05$ and power $0.80$:
+\[
+\mathrm{MDE} = \frac{2.8016\,s_\Delta}{\sqrt{N}}, \qquad N = \left(\frac{2.8016\,s_\Delta}{\delta}\right)^2.
+\]
+\end{lemma}
+
+At $N = 41$, the MDEs from Table~\ref{tab:locked} range between $0.067$ (MERIT-PF) and $0.121$--$0.123$ (MERIT-LM, multimodal MLP) and $0.543$ (global mean). By Lemma~\ref{lem:power}, they correspond to per-entity spreads $s_\Delta$ of about $0.15$, $0.28$, and $1.24~\ln\mathrm{IC}_{50}$. A contrast is powered to detect a difference if the number of drugs it needs is no greater than $41$; the MDE and drugs-needed columns are computed independently from the per-entity differences, so recovering one from the other through the lemma agrees to within about $5\%$. The ``drugs needed'' column estimates $N$ at a target difference $\max(|\hat{\Delta}|, 0.10)$, i.e.\ with the floor of $0.10~\ln\mathrm{IC}_{50}$. Only the multimodal MLP ($32$) and MERIT-PF ($18$, at the $0.10$ floor) require at most $41$ drugs; all eight other comparators require $45$--$192$ drugs. Detecting MERIT-PF's observed $0.0068$ itself would require $N = (2.8016 \cdot 0.153 / 0.0068)^2 \approx 4.0 \times 10^3$ drugs, far exceeding the $404$ compounds in the cohort, so MERIT-PF is a powered null specifically at the $0.10$ scale. Proof: Appendix~\ref{app:lem8}.
+
+\subsection{Training procedure}\label{sec:training_proc}
+
+Algorithm~\ref{alg:train} details the training and reliability-fitting pipeline, enforcing fit-only preprocessing, warm-up-delayed routing, selection-only tuning, and config-signed checkpoints.
+
+\begin{algorithm}[htbp]
+\caption{Training and reliability fitting for the MERIT-CME ensemble.}
+\label{alg:train}
+\begin{algorithmic}[1]
+\Require Frozen cohort; five-way entity-disjoint partition (fit, selection, calibration, evaluation, locked test); fit-only preprocessing objects; $M=3$ seeds for development and $M=5$ for locked confirmation.
+\State Fit variance filter and scalers on fit rows only; apply to all splits.
+\State For each ensemble member $m$: zero-initialise expert output layers (Proposition~\ref{prop:init}); train the Gaussian $\beta$-NLL objective (Section~\ref{sec:objective}) with the router held at uniform weights for \texttt{fallback\_warmup\_epochs} $= 4$ epochs, then ramp routing over the next three epochs.
+\State Select epochs and hyperparameters on the selection entities only; the locked test is never read.
+\State With trained ensemble predictors and Gaussian variance heads held fixed (A5), fit the entity-score quantiles of Algorithm~\ref{alg:conformal} on calibration entities, and estimate $\hat{\tau}^2, \hat{\sigma}^2$ for Theorem~\ref{thm:fewshot} from out-of-fold residuals.
+\State Sign every checkpoint; record the plan SHA-256 and the fold hashes.
+\end{algorithmic}
+\end{algorithm}
+
+Random seeds and hardware match the pre-specified configuration in Section~\ref{sec:prespec}.
+
+\subsection{Inference and deployment procedure}\label{sec:inference_proc}
+
+Algorithm~\ref{alg:deploy} specifies the deployment workflow for a new compound, and Algorithm~\ref{alg:crossfit} provides the cross-fitted conformal calibration procedure for few-shot-corrected predictions.
+
+\begin{algorithm}[htbp]
+\caption{Deployment for a new drug, with optional few-shot correction and entity-level intervals.}
+\label{alg:deploy}
+\begin{algorithmic}[1]
+\Require Structure of a new drug $d$; query cell lines $C_q$ with omics profiles; signed checkpoints $\{\theta_m\}$; fit-only preprocessors; $Q_\alpha, s(\cdot), \hat{\tau}^2, \hat{\sigma}^2$; optionally, $k$ cell lines with known responses $S$; novelty threshold $\nu_0$ (80th percentile of development-drug chemical novelty).
+\State Check signatures of checkpoints and plan hash; fail if not ok. Preprocess $d$ and $C_q$ with fit-only preprocessors; apply learned \texttt{[MASK]} tokens to missing modalities.
+\State Compute the ensemble average $\hat{y}$, the total variance (aleatoric + epistemic), and the scale $s$.
+\State If $k > 0$ support responses are available, apply $\hat{y}' = \hat{y} + \lambda^*\bar{r}_S$ with $\lambda^* = k\hat{\tau}^2 / (k\hat{\tau}^2 + \hat{\sigma}^2)$ (Theorem~\ref{thm:fewshot}); otherwise $\hat{y}' = \hat{y}$.
+\State Output intervals $\hat{y}' \pm Q_\alpha s$ via the entity double-quantile threshold (Algorithm~\ref{alg:conformal}), or Algorithm~\ref{alg:crossfit} if a few-shot correction was performed and cross-fitted $\lambda$ is available.
+\State Rank candidates according to the predictive variance for triaging; mark the drug as unreliable if its chemical novelty is above $\nu_0$ or if some modality was imputed.
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[htbp]
+\caption{Cross-fitted intervals after few-shot correction (specified, not run).}
+\label{alg:crossfit}
+\begin{algorithmic}[1]
+\State Split the calibration entities in half; fit $\lambda$ on one half; compute the correction on the other half $S'_e$ as in Proposition~\ref{prop:conformal_fewshot}; take $Q'$ as the $\lceil (1-\alpha)(m/2 + 1)\rceil$-th order statistic. This restores the entity-level guarantees for predictions corrected with a few shots at the expense of halving calibration entities.
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[htbp]
+\caption{Each formal result, the benchmark observation it is tested against, and whether that observation is a development or a locked-test quantity. ``Consistency check'' marks results whose parameters were estimated on the same residual pool used to evaluate them.}
+\label{tab:theory_map}
+\begin{tabular}{@{}p{2.0cm}p{8.0cm}p{4.0cm}@{}}
+\toprule
+Result & Benchmark observation & Status \\
+\midrule
+Thm~1, Cor~1 & $\mathrm{RRMSE}(5) = 43.18\%$ predicted vs $39.34\%$ observed over 362 drugs; $\lambda$ rises $0.73 \to 0.96$ & Development; consistency check \\
+Thm~2, Cor~2 & Attainment $1.0000$ (dev) and $0.9024$ (locked, CP $[0.769, 0.973]$) against $0.90$ required & Locked test; guarantee met \\
+Prop~3 & Cross-fitted corrected intervals & Specified, not run \\
+Prop~4, Cor~4 & $\mathrm{CME} - \mathrm{PF} = -0.0115$ $[-0.0364, +0.0127]$ dev, $-0.0068$ $[-0.0512, +0.0392]$ locked; gate PC1 $99.95\%$; $\tau_\perp^2 \le 4.0443$ & Both; powered null at $0.10$; bound not tight, headroom in $[0, 4.0443]$ \\
+Thm~5 & 3.08M params, $194.3\,\mathrm{s}$, $0.89\mathrm{M}$ rows/s, 327 MB for CME (Table~\ref{tab:efficiency}) & Measured, single device \\
+Thm~6 & Attainment $1.0000 \to 0.9024$ and worst decile $0.9904 \to 0.8438$ across the frozen partition & Locked test; $\delta$ not estimated \\
+Prop~7 & CME starts at the PF loss; trained CME still worse than PF under cell shift ($0.9362$ vs $0.9319$) & Development \\
+Lem~8 & Per-contrast MDE $0.067$--$0.543$ at $N=41$; drugs needed evaluated at $\max(|\hat{\Delta}|, 0.10)$ & Locked test \\
+\botrule
+\end{tabular}
+\end{table}
+
+\section{Results}\label{sec:results}
+
+\subsection{Error anatomy: drug-shift error is one number per drug}\label{sec:error_anatomy}
+
+There is an extremely sharp increase in error as the evaluation gets farther away from random splits. Entity-balanced MAE of prediction across the MERIT family is $0.67$--$0.70~\ln\mathrm{IC}_{50}$ in domain, $0.93$--$0.94$ for unseen cell lines, and $1.79$--$1.90$ for unseen drugs (Table~\ref{tab:dev_cv}, Fig.~\ref{fig:fig02}a). The variance decomposition helps us understand why the second jump is much bigger: $73.1\%$ of unseen-drug residual MSE is a single unknown per-drug potency offset, rising to $88.1\%$ on the label-conditioned subset of $34.2\%$ of rows whose $\mathrm{IC}_{50}$ value falls within the tested concentration range, compared to $15.4\%$ for unseen cell lines (Table~\ref{tab:anatomy}). All three are variance-component ANOVA shares reported for MERIT-PF; the crossed two-way decomposition of the same residuals agrees with the first to within $0.0005$.
+
+Most importantly, this residual dominance is observed consistently across all eleven evaluated families rather than being specific to one architecture. Figure~\ref{fig:fig03} decomposes MSE into the drug-offset, cell-offset, and interaction components for each of the eleven families, from the trivial mean to the routed mixture. Drug offset share dominates when shifting drugs and collapses when shifting cells, and the gap between cold-drug minus cold-cell MSE is positive for all eleven (Fig.~\ref{fig:fig02}b). What we observe here is a quantitative version of what the evaluation literature argues qualitatively---our contribution is the estimation, the range restriction, and the invariance check, not the discovery of the asymmetry.
+
+\textbf{Scale that matters.} Two screens in our cohort of data disagree with each other at $\mathrm{MAE} \approx 1.457~\ln\mathrm{IC}_{50}$ across 87,095 repeated pairs (Spearman $\rho = 0.750$), shown as the dashed floor in Fig.~\ref{fig:fig02}a. The best cold-drug models from our cohort have MAE $1.79$ in the development stage and $1.67$ on the locked test---that is, they perform within $14$--$23\%$ of the cross-assay disagreement scale ($1.457$). Any claim that a better architecture will produce a large reduction in error needs to account for that reference scale and for the potency offset.
+
+This is illustrated in Figure~\ref{fig:fig04}. In-domain evaluation produces a tight joint distribution of predicted versus observed $\ln\mathrm{IC}_{50}$ values along the diagonal line; when we shift cell lines, the cloud widens; drug, scaffold, and double-cold shifts produce a distribution concentrated in a horizontal band because the model produces a prediction close to a per-compound constant that it places inaccurately on the potency axis.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig02.png}
+\caption{The shift ladder and the assay floor. (a) Entity-balanced MAE for all eleven matched families across five shift protocols, with the GDSC1/GDSC2 cross-screen replicate MAE ($1.457$) drawn as a dashed floor. (b) The cold-drug minus cold-cell gap is positive for every architecture (ranging from $0.01$ for the global mean and $0.56$ for ElasticNet to $0.85$--$1.12$ across the remaining nine families), making the direction of the asymmetry a property of the task.}
+\label{fig:fig02}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig03.png}
+\caption{Crossed two-way variance decomposition of MSE into drug-potency offset, cell offset, and interaction/noise, for every matched family. (a) Under drug shift the drug-offset component dominates identically across architectures. (b) Under cell-line shift the drug-offset share collapses near zero for all nonlinear and cell-aware families, where the cell offset ($15$--$24\%$) and interaction/noise ($\approx 76$--$85\%$) dominate, whereas the unconditioned Global Mean ($\approx 70\%$) and ElasticNet ($\approx 52\%$) retain large drug-offset shares. Shares sum to 1 by construction.}
+\label{fig:fig03}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig04.png}
+\caption{Joint density of MERIT-CME predictions against observed $\ln\mathrm{IC}_{50}$ across the five protocols (hexbin, log counts; dashed identity line). Pearson and Spearman coefficients are computed on the plotted rows. The progressive flattening from in-domain to double-cold is the potency offset becoming unrecoverable.}
+\label{fig:fig04}
+\end{figure}
+
+\subsection{The zero-shot potency ceiling: three empirical tests of Proposition~4}\label{sec:ceiling_results}
+
+Proposition~\ref{prop:ceiling} predicts that after extracting the chemically predictable part of potency offset, the router conditioned only on label-free observables cannot recover the orthogonal remainder. We tested this result in three different ways and state up front that all three results are either negative or neutral for the routed model.
+
+\textbf{Routing ties factorisation.} On the 362-drug cold-drug cross-validation, MERIT-CME minus MERIT-PF is $-0.0115~\ln\mathrm{IC}_{50}$ with a $95\%$ entity-bootstrap interval of $[-0.0364, +0.0127]$ and $p_{\mathrm{Holm}} = 0.5431$ (Table~\ref{tab:paired_cv}). The matched ablation supports this: removing routing increases MAE by $+0.0020$ with an interval including zero, and forcing uniform experts changes it by $-0.0011$ (Table~\ref{tab:ablations}). Section~\ref{sec:locked_results} shows that the power of the locked test for detecting such a difference is sufficient and it does not detect it.
+
+\textbf{The gate space is one-dimensional.} Figure~\ref{fig:fig05} shows the gate profile of every evaluated stratum and a principal-component projection of the gate matrix. The first component carries $99.95\%$ of all the variation in the router's behaviour: the router has essentially one degree of freedom, though concentration of routing mass on Expert~2 ($0.92$) together with the $3\%$ dead-expert floor can itself induce low-dimensional gate geometry as a training artefact rather than serving as independent proof of the theoretical ceiling. Expert~2 (cross-modal FiLM) has $0.92$ of the mass under in-domain, cell-line, scaffold, and single-shift drug conditions and under every corruption, and the only regime in which mass redistributes is compound double-cold shift, when Expert~2 drops to $0.76$ while the shared, cold-drug, and cold-cell experts rise to $0.07$--$0.09$. This is precisely the regime exempted by the remark in Proposition~\ref{prop:ceiling}; it is also the regime where MERIT-CME achieves its largest locked-test margin over MERIT-PF ($1.7044$ vs.\ $1.7468$), compared with a near-tie on locked unseen drugs ($1.6672$ vs.\ $1.6740$); we report this directionally rather than as a confirmed effect.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig05.png}
+\caption{What the label-free router actually does. (a) Gate profile of every evaluated regime stratum, with family means overlaid; the dotted line marks uniform routing. (b) Principal-component projection of the mean-centred gate matrix with expert loadings. PC1 carries $99.95\%$ of the variance (shown rounded to $100.0\%$ in the panel), so the router's behaviour reduces to a single axis separating compound double-cold shift from everything else.}
+\label{fig:fig05}
+\end{figure}
+
+\textbf{Censoring is not the hidden cause.} A natural objection is that cold-drug error is caused by right-censoring of $\mathrm{IC}_{50}$ beyond the tested dose range. We performed a four-arm factorial audit crossing Gaussian against Tobit right-censored likelihoods with $\beta \in \{0.0, 0.5\}$, and found no improvement on fixed in-range entity MAE: the Gaussian arms score $\approx 1.70$ while Tobit arms score $1.88$--$1.96$. Under the evaluated in-range protocol, right-censored Tobit likelihood worsened fit rather than improving it (though this does not rule out censoring as a contributor to error on censored rows).
+
+\subsection{What does reduce cold-drug error}\label{sec:ablations}
+
+As the ceiling restricts what any label-free mechanism can achieve, the useful question concerns the mechanisms recovering the recoverable part. The seed-matched single-factor ablations provide exploratory marginal attribution under matched seeds and batch orderings: each arm disables one component via a runtime switch or loss weight while keeping submodules allocated (Section~\ref{sec:objective}), and is scored on the same unadjusted entity bootstrap (the nine intervals are not multiplicity-adjusted).
+
+Four components have marginal $95\%$ intervals excluding zero (Table~\ref{tab:ablations}, Fig.~\ref{fig:fig06}b): domain/screen conditioning ($+0.0733$ $[+0.032, +0.118]$, primarily capturing the GDSC1/GDSC2 assay offset), the chemical prior ($+0.0376$ $[+0.009, +0.069]$), heteroscedastic uncertainty training ($+0.0257$ $[+0.009, +0.044]$), and cross-modal FiLM interaction ($+0.0200$ $[+0.006, +0.035]$). Five do not: observable routing, the cell prior, the grouped ListNet term, modality dropout---the modality-level analogue of standard dropout~\cite{srivastava2014dropout}---and uniform experts. Because single-factor ablation effects need not be additive, we report each component marginally rather than summing them.
+
+The stepwise progression tells the same story (Fig.~\ref{fig:fig06}a). Moving from ECFP4 to pretrained chemistry buys $0.0650~\ln\mathrm{IC}_{50}$; adding potency factorisation a further $0.0368$; adding the router $0.0115$, which is not distinguishable from zero. The architectural return is concentrated in representation and factorisation and is exhausted before the mixture layer.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig06.png}
+\caption{Where the cold-drug gain comes from. (a) Step-by-step architectural progression with per-step deltas, against the assay replicate floor. (b) Seed-matched single-factor ablations with $95\%$ entity-bootstrap intervals at a two-parameter delta ($0.00006\%$) between arms; positive means the component helps. Grey markers are components whose intervals include zero.}
+\label{fig:fig06}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Exploratory seed-matched single-factor ablations on cold-drug cross-validation. Each arm disables one component via a runtime switch or loss weight while keeping submodules allocated (Section~\ref{sec:objective}), with shared seeds and batch ordering. $\Delta\mathrm{MAE}$ is the increase caused by removal (positive means the component helps); $95\%$ CIs are unadjusted marginal entity-cluster bootstrap intervals.}
+\label{tab:ablations}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Component removed & $\Delta\mathrm{MAE}$ & 95\% CI & Reading \\
+\midrule
+Domain/screen conditioning & $+0.0733$ & $[+0.032, +0.118]$ & Helps \\
+Chemical prior & $+0.0376$ & $[+0.009, +0.069]$ & Helps \\
+Heteroscedastic uncertainty training & $+0.0257$ & $[+0.009, +0.044]$ & Helps \\
+Cross-modal FiLM interaction & $+0.0200$ & $[+0.006, +0.035]$ & Helps \\
+Observable routing & $+0.0020$ & $[-0.018, +0.023]$ & No measurable effect \\
+Cell prior & $+0.0019$ & $[-0.003, +0.007]$ & No measurable effect \\
+Grouped ListNet term & $+0.0002$ & $[-0.001, +0.002]$ & No measurable effect \\
+Modality dropout & $-0.0010$ & $[-0.021, +0.019]$ & No measurable effect \\
+Uniform experts (routing off) & $-0.0011$ & $[-0.021, +0.020]$ & No measurable effect \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Matched five-protocol benchmark and rank inference}\label{sec:benchmark}
+
+Table~\ref{tab:dev_cv} presents the entity-balanced MAE results for all eleven families under five development protocols using equal $M=3$ ensembles, equal splits, and fit-only preprocessing (on \texttt{in\_domain}, the per-entity trivial mean and $k$NN-additive prior are identically $0.9258$ by construction because both reduce to the additive drug+cell fit mean when both entities are seen). The MERIT family ranks lowest in each of the five protocols, and the best-performing external comparator is the multimodal MLP.
+
+\textbf{How this should be interpreted.} The five protocols are calculated on one cohort and strongly correlated; a ranking of leading positions is one source of evidence, not five independent confirmations, and we do not present it as such. Table~\ref{tab:paired_cv} presents the inferential claim: MERIT-CME is significantly better than all seven external competitors after Holm correction, and better than the multimodal MLP at $\Delta = -0.0495$ $[-0.086, -0.016]$, $p_{\mathrm{Holm}} = 0.0309$. The comparison against MERIT-ECFP4 ($0.0787$) and MERIT-LM ($0.0637$) does not pass the threshold, while the comparison against MERIT-PF is a tie.
+
+\textbf{A rank-based test which does not use one $p$-value.} Treating each of the 362 held-out drugs as an independent benchmark instance, we rank the eleven families within every drug and conduct a Nemenyi post-hoc test (Fig.~\ref{fig:fig07}). The critical difference is $0.79$. Mean ranks are MERIT-CME $5.11$, MERIT-PF $5.33$, MERIT-ECFP4 $5.54$, MERIT-LM $5.56$, multimodal MLP $5.63$, trivial mean $5.94$, $k$NN-additive $6.14$, MolGraph-GIN $6.30$, GBDT $6.33$, ElasticNet $6.89$, and global mean $7.23$. The test puts MERIT-CME, MERIT-PF, and the multimodal MLP in one non-significance group. It is a more conservative decision than the paired Wilcoxon test above, and we include this test as part of the standard rank-based benchmarking analysis. The robust conclusions here are that MERIT-CME and MERIT-PF separate clearly from the ElasticNet, GBDT, MolGraph-GIN, and global-mean baselines by rank, while not separating from the multimodal MLP (and MERIT-LM and MERIT-ECFP4 fall within one critical difference of GBDT and MolGraph-GIN, respectively).
+
+Figure~\ref{fig:fig08} explains why the differences are modest in rank terms. The error distribution per compound is almost identical in mode---the medians are $1.41$ to $1.61~\ln\mathrm{IC}_{50}$ for eight families---and separates in the right tail. The architecture buys accuracy on hard compounds, not on typical ones, which is the same population causing the conformal tail problem discussed in Section~\ref{sec:conformal_results}.
+
+\textbf{Where the routed model is weaker.} MERIT-CME is the weakest MERIT variant under cell-line shift: $0.9362$ in development, falling behind MERIT-PF ($0.9319$), MERIT-LM ($0.9308$), MERIT-ECFP4 ($0.9311$), and the multimodal MLP ($0.9331$). On the locked test it recovers to $0.8981$ but still falls behind MERIT-PF ($0.8910$) and MERIT-LM ($0.8967$). Routing does not consistently outperform potency factorisation across shift protocols (slightly lower on dev unseen drugs, $1.7894$ vs.\ $1.8008$, but higher on dev scaffold, $1.7719$ vs.\ $1.7664$, dev double-cold, $1.8165$ vs.\ $1.8079$, and dev cell-line shift, $0.9362$ vs.\ $0.9319$). We report this cell-shift trade-off explicitly.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig07.png}
+\caption{Critical-difference diagram over $N=362$ unseen drugs, $k=11$ families, Nemenyi post-hoc at $\alpha = 0.05$ ($\mathrm{CD} = 0.79$). Horizontal bars join models that are not significantly different. MERIT-CME, MERIT-PF, and the multimodal MLP fall in one group.}
+\label{fig:fig07}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig08.png}
+\caption{Per-compound MAE distributions on the 362 unseen drugs (kernel density, height-normalised; white line = median). The families are close at the mode and separate in the upper tail.}
+\label{fig:fig08}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Development cross-validation scoreboard: entity-balanced MAE ($\ln\mathrm{IC}_{50}$) under equal $M=3$ ensembles across five shift protocols. Lower is better. These five protocols are computed on one cohort and are correlated; see Section~\ref{sec:benchmark} for how they should and should not be read.}
+\label{tab:dev_cv}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model family & In-domain & Cell line held out & Drug held out & Scaffold held out & Double cold \\
+\midrule
+0 Per-entity trivial mean & 0.9258 & 1.0681 & 1.9922 & 1.9649 & 2.0788 \\
+1 Global mean & 2.0928 & 2.0890 & 2.0982 & 2.0741 & 2.1020 \\
+2 $k$NN-additive entity prior & 0.9258 & 1.0112 & 1.9447 & 1.9044 & 1.9660 \\
+3 ElasticNet linear & 1.5624 & 1.5437 & 2.1050 & 2.0330 & 2.0451 \\
+4 GBDT ensemble & 0.8226 & 0.9403 & 1.9699 & 1.9388 & 1.9221 \\
+5 Multimodal MLP & 0.7035 & 0.9331 & 1.8388 & 1.7875 & 1.7993 \\
+8 MolGraph-GIN (2D GNN) & 0.8062 & 0.9522 & 2.0748 & 1.9842 & 1.9981 \\
+6a MERIT (ECFP4) & 0.6966 & 0.9311 & 1.9026 & 1.8609 & 1.9198 \\
+6 MERIT-LM (+ChemBERTa) & 0.6985 & 0.9308 & 1.8376 & 1.7693 & 1.7795 \\
+7 MERIT-PF (potency-factorised) & 0.6847 & 0.9319 & 1.8008 & 1.7664 & 1.8079 \\
+9 MERIT-CME (14D routed) & 0.6698 & 0.9362 & 1.7894 & 1.7719 & 1.8165 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Paired cold-drug comparisons on 362 unseen drug structures (development cross-validation, equal $M=3$). $\Delta$ is MERIT-CME minus comparator in entity-balanced MAE; negative favours MERIT-CME. Intervals are unadjusted 2,000-draw entity-cluster bootstrap; $p$-values are Holm-adjusted across the ten-comparison family.}
+\label{tab:paired_cv}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Comparator & MAE & $\Delta$ (CME $-$ comp.) & 95\% CI & Holm $p$ \\
+\midrule
+ElasticNet linear & 2.1050 & $-0.3157$ & $[-0.404, -0.229]$ & $1.63\times 10^{-10}$ \\
+Global mean & 2.0982 & $-0.3089$ & $[-0.405, -0.206]$ & $2.35\times 10^{-9}$ \\
+MolGraph-GIN (2D GNN) & 2.0748 & $-0.2855$ & $[-0.404, -0.174]$ & $4.99\times 10^{-5}$ \\
+Per-entity trivial mean & 1.9922 & $-0.2028$ & $[-0.300, -0.097]$ & 0.0008 \\
+GBDT ensemble & 1.9699 & $-0.1806$ & $[-0.267, -0.091]$ & $4.33\times 10^{-5}$ \\
+$k$NN-additive entity prior & 1.9447 & $-0.1553$ & $[-0.240, -0.073]$ & 0.0006 \\
+MERIT (ECFP4) & 1.9026 & $-0.1132$ & $[-0.195, -0.034]$ & 0.0787 \\
+Multimodal MLP & 1.8388 & $-0.0495$ & $[-0.086, -0.016]$ & 0.0309 \\
+MERIT-LM (+ChemBERTa) & 1.8376 & $-0.0483$ & $[-0.083, -0.015]$ & 0.0637 \\
+MERIT-PF (potency-factorised) & 1.8008 & $-0.0115$ & $[-0.036, +0.013]$ & 0.5431 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Measured computational cost on the cold-drug protocol, the empirical counterpart of Theorem~\ref{thm:complexity}. One Tesla T4 (14.56~GB); ensemble training time is the total over $M=3$ members; throughput is inference rows per second; peak memory is per member. Parameter counts for the non-neural families count their stored statistics; GBDT trees are not parameterised this way. These are single-device measurements, not portable performance claims.}
+\label{tab:efficiency}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Params & Train (s) & M rows/s & Peak (MB) & Cold-drug MAE \\
+\midrule
+Per-entity trivial mean & 1,842 & 0.0 & 21.92 & 0 & 1.9922 \\
+Global mean & 1 & 0.0 & 777.00 & 0 & 2.0982 \\
+$k$NN-additive entity prior & 1,729 & 0.0 & 40.11 & 0 & 1.9447 \\
+ElasticNet linear & 258 & 13.4 & 0.69 & 65 & 2.1050 \\
+GBDT ensemble & n/a & 21.6 & 0.22 & 65 & 1.9699 \\
+Multimodal MLP & 2,027,265 & 36.7 & 2.71 & 239 & 1.8388 \\
+MolGraph-GIN (2D GNN) & 1,469,444 & 121.4 & 1.17 & 403 & 2.0748 \\
+MERIT-ECFP4 & 1,873,538 & 31.6 & 2.75 & 251 & 1.9026 \\
+MERIT-LM (+ChemBERTa) & 2,027,394 & 37.5 & 2.79 & 255 & 1.8376 \\
+MERIT-PF (potency-factorised) & 2,805,960 & 130.2 & 1.95 & 251 & 1.8008 \\
+MERIT-CME (14D routed) & 3,080,126 & 194.3 & 0.89 & 327 & 1.7894 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Hash-frozen locked confirmation and its power}\label{sec:locked_results}
+
+The Confirmation Plan was written and SHA-256 hashed before any locked-test prediction was made; equal $M=5$ ensembles were trained on the development set only and evaluated once. The ordering matches development: MERIT-PF and MERIT-CME lead on unseen drugs ($1.6740$ and $1.6672$) and double-cold ($1.7468$ and $1.7044$), MERIT-PF leads on unseen cell lines ($0.8910$), and the multimodal MLP remains the strongest external comparator.
+
+The power depends on the comparison in a specific way, and there are two key results. Table~\ref{tab:locked} reports the minimum detectable effect for each contrast rather than one constant. The comparison against the multimodal MLP has MDE $0.123$ and requires $32$ drugs; with $41$ available it is sufficiently powered, and it is significant: $\Delta = -0.1364$ $[-0.218, -0.054]$, $p_{\mathrm{Holm}} = 0.0194$. This replicates the development finding on a hash-frozen one-shot holdout. The comparison against MERIT-PF has MDE $0.067$ and requires $18$ drugs, so it too is powered---and it returns $\Delta = -0.0068$ $[-0.051, +0.039]$, $p_{\mathrm{Holm}} = 0.5464$. The routing tie is therefore a powered null, not an absence of evidence. In contrast, the comparisons against the remaining eight comparators---including MERIT-LM (requires $52$), ElasticNet ($45$), MolGraph-GIN ($56$), Global mean ($58$), GBDT ($73$), Trivial mean ($80$), $k$NN-additive ($118$), and MERIT-ECFP4 ($192$)---require more than $41$ drugs at $80\%$ power and should be read as directional only.
+
+\begin{table}[htbp]
+\caption{One-shot hash-frozen locked confirmation, paired entity inference on $N=41$ unseen drugs with candidate MERIT-CME (plan SHA-256 \texttt{733fdae5...}, access count 1). The minimum detectable effect and required sample size are computed per comparison; a contrast is adequately powered when the drugs needed are at most 41.}
+\label{tab:locked}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Comparator (locked, $N=41$ drugs) & $\Delta$ vs CME & 95\% CI & Holm $p$ & MDE at 80\% power & Drugs needed \\
+\midrule
+Global mean & $-0.4472$ & $[-0.853, -0.104]$ & 0.0097 & 0.543 & 58 \\
+Per-entity trivial mean & $-0.3796$ & $[-0.783, -0.031]$ & 0.0733 & 0.542 & 80 \\
+ElasticNet linear & $-0.3309$ & $[-0.585, -0.105]$ & 0.0702 & 0.352 & 45 \\
+MolGraph-GIN (2D GNN) & $-0.3275$ & $[-0.581, -0.073]$ & 0.0733 & 0.389 & 56 \\
+GBDT ensemble & $-0.2696$ & $[-0.535, -0.032]$ & 0.1641 & 0.367 & 73 \\
+$k$NN-additive entity prior & $-0.2415$ & $[-0.541, +0.033]$ & 0.5019 & 0.419 & 118 \\
+MERIT (ECFP4) & $-0.1765$ & $[-0.439, +0.092]$ & 0.5019 & 0.391 & 192 \\
+Multimodal MLP & $-0.1364$ & $[-0.218, -0.054]$ & 0.0194 & 0.123 & 32 \\
+MERIT-LM (+ChemBERTa) & $-0.1057$ & $[-0.189, -0.028]$ & 0.0683 & 0.121 & 52 \\
+MERIT-PF (potency-factorised) & $-0.0068$ & $[-0.051, +0.039]$ & 0.5464 & 0.067 & 18 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Few-shot potency calibration (Theorem~1)}\label{sec:fewshot_results}
+
+Since the major error component is a single scalar per drug, it should be affordable to calibrate with labels, and Theorem~\ref{thm:fewshot} tells us how affordable. With $\tau^2 = 4.042$ and $\sigma^2 = 1.511$ the closed form predicts a $43.18\%$ RMSE reduction at $k=5$ support cell lines; the observed reduction across 362 unseen drugs is $39.34\%$, leaving a gap of $3.84$ percentage points (Table~\ref{tab:anatomy}, Fig.~\ref{fig:fig09}a). Support and query cell lines are de-duplicated so no cell line contributes to both, and the optimal shrinkage schedule rises from $\lambda = 0.73$ at $k=1$ to $0.96$ at $k=10$ (Fig.~\ref{fig:fig09}b).
+
+We compare three support-selection policies at $k=5$ alongside a prior-only adaptation baseline (adapting only the additive entity prior without the MERIT-CME residual; Fig.~\ref{fig:fig09}c): label-free $k$-centre transcriptomic diversity yields MAE $0.9712$ ($\Delta = -0.809$ vs.\ zero-shot), nearly identical to random selection ($0.9712$, $\Delta = -0.809$; $k$-centre minus random $= -0.0001$ $[-0.0074, +0.0076]$), whereas prior-only adaptation ($1.0102$, $\Delta = -0.770$; vs.\ random $+0.0390$ $[+0.0293, +0.0490]$) and maximum epistemic disagreement ($1.1116$, $\Delta = -0.669$; vs.\ random $+0.1404$ $[+0.1016, +0.1773]$) yield smaller reductions. Thus, active selection did not outperform random sampling of five distinct cell lines.
+
+\textbf{A note about the verification.} $\tau^2$ and $\sigma^2$ are estimated by ANOVA on the same residual pool used to evaluate the empirical-Bayes predictor, so the agreement between $43.18\%$ and $39.34\%$ is a consistency check on one dataset rather than an out-of-sample test of the theorem. The direction of the shortfall---observed RMSE reduction falling below the closed-form prediction at every $k$---is consistent with heavier-tailed errors than the Gaussian model assumes; Section~\ref{sec:sharp_misscaled} shows heavy-tailed standardised row residuals (to $-10\sigma$), though a direct test on per-drug offsets remains open.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig09.png}
+\caption{Theorem~1 verification. (a) Closed-form predicted reduction against observed reduction as a function of $k$ support cell lines. (b) The optimal empirical-Bayes shrinkage schedule $\lambda = k\tau^2 / (k\tau^2 + \sigma^2)$. (c) Support-selection policies at $k=5$: $k$-centre diverse selection matches random ($\Delta = -0.809$), whereas prior-only adaptation ($\Delta = -0.770$) and maximum epistemic disagreement ($\Delta = -0.669$) yield smaller reductions.}
+\label{fig:fig09}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Error anatomy and the Theorem~\ref{thm:fewshot} few-shot prediction. The verification is a within-sample consistency check---see the caveat in Section~\ref{sec:fewshot_results}.}
+\label{tab:anatomy}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Value & Basis \\
+\midrule
+Between-drug share $\rho$ (MERIT-PF, all rows) & 0.7314 & Variance-component ANOVA \\
+Between-drug share $\rho$ (MERIT-PF, strictly in-range) & 0.8807 & Same, on the $34.2\%$ in-range rows \\
+Between-cell share (MERIT-PF, contrast) & 0.1542 & Variance-component ANOVA \\
+$\tau^2$ / $\sigma^2$ (MERIT-CME, out-of-fold) & 4.042 / 1.511 & ANOVA on out-of-fold residuals \\
+Shrinkage $\lambda$ at $k=5$ & 0.930 & $k\tau^2 / (k\tau^2 + \sigma^2)$ \\
+Theorem~1 predicted reduction at $k=5$ & 43.18\% & Closed form \\
+Observed reduction at $k=5$ (RMSE) & 39.34\% & 362 unseen drugs \\
+Prediction gap & 3.84 pp & Predicted $-$ observed \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{The predictive distributions are sharp but mis-scaled}\label{sec:sharp_misscaled}
+
+Before applying any conformal correction we inspect the raw predictive distributions, and the result reveals a sharp contrast between ranking and scale. Figure~\ref{fig:fig10} shows the probability-integral transform, Gaussian reliability, and residual Q--Q for the six strongest families on cold-drug predictions.
+
+The MERIT heads are overconfident. Their PIT histograms are U-shaped, their empirical coverage at $90\%$ nominal is $55.9\%$ (MERIT-CME) and $55.7\%$ (MERIT-PF) against $89.8\%$ for the multimodal MLP and $88.6\%$ for MolGraph-GIN, and their standardised residuals reach $-10\sigma$. Gaussian ECE is $0.236$ for MERIT-CME and $0.237$ for MERIT-PF against $0.043$ for the MLP and $0.035$ for the GIN. On the standard calibration measures, the two models with higher MAE in Fig.~\ref{fig:fig10} (the multimodal MLP and MolGraph-GIN) are the two best calibrated ones.
+
+Yet the MERIT heads rank error better than the baselines in Fig.~\ref{fig:fig11}. The uncertainty--error rank correlation is modest overall---$0.191$ for MERIT-PF and $0.174$ for MERIT-CME against $0.032$ for the MLP---and because raw AURC partly rewards lower point-prediction MAE, we report both metrics together: the risk--coverage AUCs are $1.537$ for MERIT-PF, $1.577$ for MERIT-CME, $1.758$ for the MLP, and $1.935$ for MolGraph-GIN. An analyst who has to cut off the worst predictions finds more value in the MERIT heads despite their lack of calibration.
+
+These two facts are not incompatible: sharpness (narrow raw intervals) and resolution (error ranking) are distinct from calibration scale. The MERIT variance heads rank relative difficulty better than the comparators while underestimating the interval scale by roughly a factor of two. This is exactly the failure mode which a distribution-free wrapper fixes, and the reason why the conformal layer in Section~\ref{sec:conformal_results} is essential rather than optional. It also helps us understand the direction of the Theorem~\ref{thm:fewshot} shortfall: the Gaussian distribution behind the closed-form calibration understates the tail mass.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig10.png}
+\caption{Predictive-distribution diagnostics on unseen drugs. (a) Probability-integral transform; a calibrated model is flat at $1.0$. (b) Empirical against nominal central coverage. (c) Q--Q plot of standardised residuals against the normal quantile. The MERIT heads are strongly overconfident with heavy tails; the MLP and GIN are close to calibrated.}
+\label{fig:fig10}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig11.png}
+\caption{Selective prediction. (a) Risk--coverage curves: predictions are sorted by predicted variance and the lowest-variance fraction retained. (b) Area under the risk--coverage curve; lower means predicted uncertainty ranks error better. The ordering is the reverse of the calibration ordering in Fig.~\ref{fig:fig10}.}
+\label{fig:fig11}
+\end{figure}
+
+\subsection{Entity-level conformal tail protection (Theorem~2)}\label{sec:conformal_results}
+
+Row-level split conformal inference guarantees marginal coverage over exchangeable rows. Here each unseen drug contributes hundreds of rows sharing the same offset, so the condition fails precisely when it matters. The effect can be measured: at $90\%$ nominal, constant split conformal gets $96.95\%$ entity-balanced coverage but only $74.80\%$ in the worst decile of entities (Table~\ref{tab:conformal_dev}). The intervals look great on average, but on the hardest tenth of the compounds, one out of four predictions falls outside them.
+
+The two Theorem~\ref{thm:conformal} approaches fix this. Entity-level empirical double-quantile calibration raises the worst-decile entity coverage up to $99.04\%$ and entity-exceedance Bonferroni up to $99.98\%$, paying the sharpness penalty that we measure explicitly using a proper score. The $90\%$ Winkler score of the entity-calibrated approaches rises from $9.742$ to $12.765$ and $16.568$. The sharper entity-aware techniques---cluster-weighted and novelty-Mondrian---keep Winkler around $9.2$ but provide only $79.5\%$ and $83.8\%$ worst-decile coverage. Figure~\ref{fig:fig12} shows it as an operating curve: each technique plots a trajectory in (width, coverage) space as the nominal level ranges from $80\%$ to $95\%$, with the marker size encoding the worst-decile protection. No technique dominates, and the operating point should be chosen according to the cost of confidently wrong predictions on a novel compound.
+
+\textbf{The guarantee holds on the locked test set; the empirical margins do not.} Theorem~\ref{thm:conformal} gives a bound on the attainment fraction---the share of drugs getting the nominal coverage within the entity level---but not on the worst-decile coverage, so the attainment fraction is the quantity that tests it. For calibration on the hash-frozen locked partition, the double-quantile construction covers the nominal level for $37/41 = 0.9024$ of the locked drugs (Clopper--Pearson $95\%$ confidence interval $[0.769, 0.973]$), which is consistent with the $0.90$ lower bound of Theorem~\ref{thm:conformal}, and the entity-exceedance Bonferroni construction attains $0.9756$ (Table~\ref{tab:conformal_locked}). On the development set (fold~0 of the row-balanced 5-fold cold-drug split, comprising 74 evaluation drugs and 75,055 rows; folds are row-balanced, so drug counts per fold differ slightly from $362/5$, and with a calibration fraction of $0.125$ of the training drugs the calibration set holds roughly $36$ drugs, a figure derived from the configuration rather than logged), attainment reaches $1.0000$ ($74/74$ drugs, coverage $0.9989$), which exceeds the Theorem~\ref{thm:conformal} distinct-scores upper bound $1 - \alpha + 1/(m+1)$ (about $0.93$ for $m \approx 36$) and reflects finite-sample conservatism in the nested quantile calibration rather than a deployment expectation. On the locked test, worst-decile coverage falls from $0.9904$ to $0.8438$ for the double-quantile approach, and row-level split conformal coverage collapses from $0.7480$ to $0.5054$---for the hardest tenth of locked compounds, almost half of its predictions fall outside the interval. We give two warnings. First, the locked worst decile is five drugs, so it is a very crude statistic. Second, while the locked attainment ($0.9024 \ge 0.90$) satisfies Theorem~\ref{thm:shift} even at $\delta = 0$, the lower worst-decile tail is consistent with either a modest shift $\delta$ or small-sample noise; $\delta$ itself was not estimated. The take-home message is that the entity-level construction is what we need to deploy, and that its development worst-decile statistic should not be used as the deployment expectation.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig12.png}
+\caption{Conformal operating paths. Each line traces one calibration method from $80\%$ through $90\%$ to $95\%$ nominal in (interval width, entity-balanced coverage) space; marker area encodes worst-decile entity coverage. The two Theorem~\ref{thm:conformal} constructions reach the top of the coverage axis only by moving right along the width axis.}
+\label{fig:fig12}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Seven conformal calibration methods for MERIT-CME on unseen drugs at $90\%$ nominal. Coverage and worst-decile coverage are entity-balanced; the attainment fraction is the share of evaluation drugs reaching the nominal within-entity level, which is the estimand Theorem~\ref{thm:conformal} bounds; the Winkler score is the proper sharpness cost of achieving them.}
+\label{tab:conformal_dev}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Conformal method & Coverage & Attain. & Winkler & Worst-decile & Theorem~2 \\
+\midrule
+Constant split (row level) & 0.9695 & 0.9324 & 9.742 & 0.7480 & No \\
+Normalised split (row level) & 0.9753 & 0.9459 & 9.845 & 0.7962 & No \\
+Ensemble variance (row level) & 0.9624 & 0.9054 & 8.808 & 0.7259 & No \\
+Entity cluster weighted & 0.9737 & 0.9189 & 9.199 & 0.7946 & Partial \\
+Novelty Mondrian entity & 0.9783 & 0.9459 & 9.195 & 0.8380 & Partial \\
+Entity empirical double quantile & 0.9989 & 1.0000 & 12.765 & 0.9904 & Yes \\
+Entity exceedance Bonferroni & 1.0000 & 1.0000 & 16.568 & 0.9998 & Yes \\
+\botrule
+\end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Entity-level conformal calibration on the hash-frozen locked test compared with development, MERIT-CME at $90\%$ nominal. The attainment fraction is the estimand Theorem~\ref{thm:conformal} bounds; worst-decile coverage is the mean of the lowest decile of per-entity coverages and is an empirical summary. Development has 74 evaluation drugs, the locked test 41, so its worst decile is five drugs. Clopper--Pearson intervals are $95\%$ intervals on the locked attainment count.}
+\label{tab:conformal_locked}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & \multicolumn{2}{c}{Development} & \multicolumn{3}{c}{Locked test ($N=41$)} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-6}
+Method & Attain. & Worst dec. & Attain. & CP 95\% & Worst dec. \\
+\midrule
+Constant split (row-level) & 0.9324 & 0.7480 & 0.7317 & $[0.571, 0.858]$ & 0.5054 \\
+Normalised split (row-level) & 0.9459 & 0.7962 & 0.7805 & $[0.624, 0.894]$ & 0.3861 \\
+Ensemble-variance (row-level) & 0.9054 & 0.7259 & 0.7561 & $[0.597, 0.876]$ & 0.4551 \\
+Entity cluster-weighted & 0.9189 & 0.7946 & 0.7561 & $[0.597, 0.876]$ & 0.4693 \\
+Entity-exceedance Bonferroni & 1.0000 & 0.9998 & 0.9756 & $[0.871, 0.999]$ & 0.9630 \\
+Entity double-quantile (Thm~2) & 1.0000 & 0.9904 & 0.9024 & $[0.769, 0.973]$ & 0.8438 \\
+Novelty-Mondrian entity & 0.9459 & 0.8380 & 0.7561 & $[0.597, 0.876]$ & 0.4541 \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Chemical novelty and modality robustness}\label{sec:novelty_robustness}
+
+\textbf{Chemical novelty.} Error of cold drugs against chemical novelty is not monotone (Fig.~\ref{fig:fig14}). It is more or less flat or decreasing across the middle quintiles and increases sharply only in the most novel quintile, where the trivial baseline reaches $2.46$ and MolGraph-GIN $2.40$, while MERIT-PF and MERIT-CME stay the lowest with $1.95$--$1.96$. We note the non-monotonicity without smoothing it out, because fingerprint distance is a crude proxy for the novelty of interest, and the data do not follow a clean monotone degradation curve.
+
+\textbf{Missing modalities.} In an unconfounded design, where the $0\%$ and $8\%$ modality-dropout model arms are stressed with identical corruptions (the main-text MERIT-LM and MERIT-PF models use $0\%$ dropout, whereas MERIT-CME and the $+{\mathrm{ModDrop8}}$ comparators use $8\%$ dropout), omics omission and masking shift MAE in the $8\%$-dropout arm by at most $+1.22\%$ and Gaussian feature noise by at most $+1.97\%$ (Table~\ref{tab:robustness}, Fig.~\ref{fig:fig13}). The contrast between the two arms is the purpose of the design: MERIT-LM trained at $0\%$ dropout degrades by $+13.9\%$ under simultaneous expression and copy-number omission, whereas the $8\%$-dropout arm (\texttt{MERIT-LM (+ModDrop8)}) degrades by $+1.22\%$ under the identical corruption.
+
+\textbf{Unexplained test-time ChemBERTa effect.} Zeroing the ChemBERTa embedding at test time reduces MAE across both dropout arms: by $3.9\%$--$6.2\%$ in the $0\%$-dropout arm and by $2.33\%$--$3.71\%$ in the $8\%$-dropout arm (Fig.~\ref{fig:fig13}, Table~\ref{tab:robustness}). This behaviour is not consistent with a model relying monotonically on pre-trained chemistry at inference time, and it co-exists with the training-time ablation showing that removing the chemical prior during training degrades MAE by $+0.0376$. The embedding is verified non-zero at load and the training-time ablation is unambiguous, so the test-time improvement appears to reflect a regularisation or distribution-shift interaction rather than an unused input; however, we did not isolate the mechanism and do not claim monotone reliance on the chemical language model.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig13.png}
+\caption{Dropout-matched missing-modality stress tests, as percentage shift in entity-balanced MAE (positive = degraded). Each training-dropout arm is evaluated on identical corruptions, so the comparison between arms is unconfounded by training regime.}
+\label{fig:fig13}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig14.png}
+\caption{Cold-drug entity-balanced MAE against chemical novelty quintile ($1 - \text{maximum training Tanimoto}$), with the assay replicate floor marked. The relationship is non-monotone and the families separate only in the most novel quintile.}
+\label{fig:fig14}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Dropout-matched missing-modality stress tests for the $8\%$-dropout arm (\texttt{+ModDrop8} for MERIT-LM and MERIT-PF; \texttt{14D Routed} for MERIT-CME), as percentage shift in entity-balanced MAE. Positive values mean degradation; see Fig.~\ref{fig:fig13} for the $0\%$-dropout arm.}
+\label{tab:robustness}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Corruption & MERIT-LM & MERIT-PF & MERIT-CME \\
+\midrule
+Omit expression & $+0.53\%$ & $-0.07\%$ & $+0.87\%$ \\
+Omit expression and copy number & $+1.22\%$ & $+0.41\%$ & $+1.21\%$ \\
+Pathway block mask & $+0.09\%$ & $+0.03\%$ & $-0.02\%$ \\
+Random 30\% feature mask & $+0.11\%$ & $+0.03\%$ & $+0.08\%$ \\
+Gaussian noise ($\sigma = 0.50$) & $+1.97\%$ & $+0.63\%$ & $+1.52\%$ \\
+Omit ChemBERTa embedding & $-3.71\%$ & $-3.59\%$ & $-2.33\%$ \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Zero-shot external transfer}\label{sec:external_transfer}
+
+Locked $M=5$ ensembles were applied zero-shot to CTRPv2, an independent screen, across 171,694 drug--cell pairs covering 449 compounds and 549 cell lines, stratified by overlap with GDSC (Table~\ref{tab:ctrp}). Three observations follow, and the second and third are negative.
+
+First, transfer is measurable but incomplete: on all pairs, MERIT-PF achieves within-drug macro Spearman $0.1240$ $[0.106, 0.143]$, or $48.5\%$ of the GDSC within-drug cross-screen reference correlation ($0.256$, Section~\ref{sec:label_audit}). Second, the margin over the trivial baseline ($0.1033$) is narrow. Third, on the 116,514 pairs involving compounds novel to GDSC, MERIT-PF ($0.0813$), MERIT-CME ($0.0813$), and the trivial baseline ($0.0783$) have close point estimates. Overlapping intervals do not establish equivalence; these findings provide evidence of limited generalisation under chemical shift without establishing a universal ceiling.
+
+The pre-specified analysis called for CTRPv2 plus seven PharmacoDB screens pooled by DerSimonian--Laird random-effects meta-analysis. Only one screen completed. A random-effects pooling over only one study is not a meta-analysis, so we report no pooled cross-screen estimate and flag the corresponding gate partial (Table~\ref{tab:gates}).
+
+\begin{table}[htbp]
+\caption{Zero-shot external transfer of locked $M=5$ ensembles to CTRPv2. Percentages use GDSC cross-screen reference correlations of $0.255789$ (all pairs) and $0.240666$ (unseen drugs, shared cells); undefined for drugs novel to GDSC.}
+\label{tab:ctrp}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Overlap stratum & Model & Pairs & Within-drug $\rho$ [95\% CI] & \% of ceiling \\
+\midrule
+All pairs & Per-entity trivial mean & 171,694 & 0.1033 $[0.085, 0.121]$ & 40.4\% \\
+All pairs & MERIT (ECFP4) & 171,694 & 0.1175 $[0.099, 0.138]$ & 45.9\% \\
+All pairs & MERIT-LM & 171,694 & 0.1205 $[0.103, 0.139]$ & 47.1\% \\
+All pairs & MERIT-CME & 171,694 & 0.1197 $[0.098, 0.141]$ & 46.8\% \\
+All pairs & MERIT-PF & 171,694 & 0.1240 $[0.106, 0.143]$ & 48.5\% \\
+Unseen drugs, shared cells & MERIT-PF & 135,151 & 0.0927 $[0.074, 0.113]$ & 38.5\% \\
+Unseen drugs, shared cells & Per-entity trivial mean & 135,151 & 0.0870 $[0.067, 0.108]$ & 36.1\% \\
+Drugs novel to GDSC & MERIT-PF & 116,514 & 0.0813 $[0.059, 0.102]$ & --- \\
+Drugs novel to GDSC & MERIT-CME & 116,514 & 0.0813 $[0.060, 0.102]$ & --- \\
+Drugs novel to GDSC & Per-entity trivial mean & 116,514 & 0.0783 $[0.058, 0.098]$ & --- \\
+\botrule
+\end{tabular}
+\end{table}
+
+\subsection{Attribution}\label{sec:attribution}
+
+Completeness-audited 256-step Integrated Gradients~\cite{sundararajan2017ig}---an attribution method whose Shapley-value alternative~\cite{lundberg2017shap} shares the same additivity axioms, and whose utility relies on faithfulness rather than attribution magnitudes, so we report a deletion curve in the spirit of remove-and-retrain benchmarks~\cite{hooker2019roar}---was run on held-out calibration entities, never on the locked test, with a median completeness error of $0.00180$. Figure~\ref{fig:fig15} shows three things at once.
+
+\textbf{Deletion faithfulness:} removing the highest-attributed genomic features moves predictions $5.1\times$ more than removing the same number at random at $2\%$ deleted, down to $2.3\times$ at $20\%$---exactly the expected shape for concentrated rather than diffuse attributions.
+\textbf{Attribution mass:} expression accounts for $43.5\%$ of the mean head's attribution and ChemBERTa $16.1\%$, while the log-variance head allocates slightly more weight to mutations and copy numbers.
+\textbf{Biomarker recovery:} of 29 pre-specified literature drug--gene pairs, 14 were evaluable---12 were dropped because the gene did not survive variance-based feature selection and 3 because the drug is absent from the cohort---and all 14 agree in sign with the literature, with a median percentile rank of $0.9675$.
+
+\textbf{How to interpret the biomarker result.} The 15 dropped pairs were excluded based on criteria not independent of whether the model could use the feature, especially the variance-selection filter. Binomial testing on the subset overstates the evidence, and we report the result descriptively: 14 of 29 candidate pairs evaluable, 14 of 14 evaluable pairs in agreement in sign. The pairs that survived are highly concentrated on two well-established axes---BRAF and KRAS mutations for RAF/MEK inhibitors, and SLFN11 expression for topoisomerase and PARP inhibitors---which is a narrower claim than ``recovers known biology''.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig15.png}
+\caption{Attribution evidence. (a) Deletion faithfulness: mean absolute prediction shift when top-Integrated-Gradients features are removed against the same number removed at random, with the ratio annotated. (b) Attribution share by modality block for the mean and log-variance heads (marker = mean, bar = $q_{10}$--$q_{90}$). (c) Model attribution direction against empirical data direction for the 14 evaluable literature pairs; all fall in the agreeing quadrant.}
+\label{fig:fig15}
+\end{figure}
+
+\subsection{Audit ledger, reproducibility, and one failed gate}\label{sec:audit}
+
+Ten gates were specified with CI-calibrated criteria before scoring. Seven gates are supported, one gate is a declared tie at the ceiling (Gate~5, consistent with Proposition~\ref{prop:ceiling}), one gate is partial (Gate~10, external transfer), and one failed (Table~\ref{tab:gates}).
+
+Gate~1 did not pass its pre-specified competence criterion. Gate~1 required, among other criteria, that the 2D MolGraph-GIN baseline beat the global mean by at least $0.08~\ln\mathrm{IC}_{50}$ on cold-drug cross-validation---a competence check designed to confirm the graph comparator had been properly trained. The actual gain was $+0.0234$ ($2.0748$ vs.\ $2.0982$), falling short of the threshold; in the locked test the same model gains $+0.1198$ and clears it. The other two requirements of the gate are satisfied: all checkpoints are config-signed, and the ChemBERTa embeddings are genuine and non-zero. The interpretation is thus clear and explicit: our cold-drug comparison against a 2D graph architecture should not be taken as evidence about 2D graph architectures generally, because our own pre-specified competence criterion for that baseline failed in the development regime. We retain the MolGraph-GIN row in Tables~\ref{tab:dev_cv}--\ref{tab:paired_cv} out of completeness but exclude it from claims about the state of the art in graph-based drug-response prediction.
+
+\textbf{Reproducibility.} The pipeline outputs a 1,009-file signed manifest. Automated checks verify entity disjointness, leakage exclusion, packed-graph indexing, signed checkpoints, crossed two-way bootstrapping, and single-access locked-test enforcement. Checkpoint signatures embed a configuration hash so unsigned or zero-embedding checkpoints are rejected at load. Provenance records accompany each figure and table in this manuscript and name the result files and columns from which they were derived, so every reported number traces directly to the released result and audit tables.
+
+\begin{table}[htbp]
+\caption{Ten pre-specified audit gates and their outcomes. Gate~1 failed its baseline-competence criterion and is reported as failed; Gate~5 is the Proposition~\ref{prop:ceiling} tie; Gate~10 is partial.}
+\label{tab:gates}
+\begin{tabular}{@{}clp{4.2cm}p{5.0cm}@{}}
+\toprule
+Gate & Status & Criterion (abbreviated) & Evidence \\
+\midrule
+1 & FAILED (disclosed) & Signed checkpoints, real 384D ChemBERTa, and MolGraph-GIN beats global mean by $\ge 0.08$ on cold-drug CV & Signed = true; ChemBERTa = true ($L_1$ 59,552.4); GIN gain $+0.0234$ (criterion $\ge 0.08$); locked gain $+0.1198$ \\
+2 & Supported & Hash-frozen plan written before equal $M=5$ locked scoring & Plan SHA-256 \texttt{733fdae5...}, access count 1, repeat scoring blocked \\
+3 & Supported & Between-drug potency share $> 0.50$ and $> 2.5\times$ the cell-line share & $0.7314$ (in-range $0.8807$) vs $0.1542$, MERIT-PF ANOVA shares \\
+4 & Supported & Potency factorisation improves on ECFP4-only MERIT & $\text{MERIT-PF} - \text{MERIT-ECFP4} = -0.1018$ (CI upper $-0.0217$) \\
+5 & Tie & CI-calibrated evaluation of 14D observable routing & $\text{CME} - \text{PF} = -0.0115$ $[-0.0364, +0.0127]$, $p_{\mathrm{Holm}} = 0.5431$; powered null on locked set \\
+6 & Supported & Genuine scaffold and crossed two-way double-cold inference & Resampling unit verified as entity clusters ($M_{\mathrm{drug}} = 362$, $M_{\mathrm{cell}} = 828$) \\
+7 & Supported & Entity-level conformal lifts worst-decile coverage & Dev $0.748 \to 0.990$; locked $0.505 \to 0.844$ with attainment $0.9024 \ge 0.90$; Winkler trade-off reported \\
+8 & Supported & Dropout-matched missing-modality stress and censoring audit & Omics corruptions $\le +1.22\%$; four-arm Tobit $\times$ $\beta$-NLL completed \\
+9 & Supported & $k=5$ empirical-Bayes calibration matches Theorem~1 & Predicted $43.18\%$ vs observed $39.34\%$ \\
+10 & Partial (disclosed) & Multi-screen external validation & CTRPv2 only: 171,694 pairs across 3 strata; the pre-specified 8-screen pooled analysis was not completed \\
+\botrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+\section{Discussion}\label{sec:discussion}
+
+There are four implications that can be drawn from this work, from the strongest to the weakest one.
+
+First, \textbf{drug-shift error is governed by a single estimable quantity per drug, and this is an attribute of the task itself.} This is valid for eleven architectures ranging from trivial means, linear models, trees, graph networks, and multimodal neural ensembles, with the same decomposition structure in each (Fig.~\ref{fig:fig03}). These architectures differ in how much absolute offset error they remove (ranging from $4.04$ to $6.12$ in Appendix~\ref{app:cor4}, with the best models removing $22.6\%$ of the global mean's offset variance), not in the fact that roughly $73\%$ of their remaining unseen-drug MSE still sits in the per-drug offset---the structural reason behind the evaluation critiques of Codic\`e et al.~\cite{codice2025} and Heo~\cite{heo2026}. A field which evaluates cold-drug models by aggregate error thus discriminates predominantly by a component whose orthogonal remainder $b_\perp$ no label-free model can estimate. As practical advice, it is essential to report the share of between-entity variance alongside any cold-drug measure, so that readers can gauge how much of a reported improvement is in the part which is actually learnable.
+
+Second, \textbf{the ceiling can be stated in advance and tested.} Proposition~\ref{prop:ceiling} formalised the ceiling on label-free routing; empirically, the router tied potency factorisation with a Holm-adjusted $p$-value of $0.54$, an ablation effect of $+0.002$, a $99.95\%$ one-dimensional gate space, and a powered null at the $0.10~\ln\mathrm{IC}_{50}$ scale on a locked holdout set. An in-range Tobit audit found no improvement over Gaussian likelihoods, and zero-shot transfer to compounds novel to GDSC on CTRPv2 shows similarly limited generalisation. This negative result provides direct evidence for the theory: a predicted null arriving on time is stronger evidence than a marginal positive result, and it allows practitioners not to waste capacity on label-free conditional routing for single-shift cold-drug prediction.
+
+Third, \textbf{sharpness and calibration are separate problems and need to be measured separately.} The MERIT heads rank error better than any comparator and get its scale wrong by approximately a factor of two, while the multimodal MLP does the reverse. A paper reporting just expected calibration error would find the MLP to have the better uncertainty, while a paper reporting just risk--coverage would find the opposite. Both are correct and not in contradiction with each other. Practically speaking, a distribution-free wrapper is thus not a mere refinement in this context but a required component, since it fixes the problem the heads fail at while preserving the one they get right.
+
+Fourth, \textbf{the residual can be made safe without being made small.} Theorem~\ref{thm:fewshot} quantifies the value of a small labelled support set---five measurements eliminate roughly $39\%$ of the error---and Theorem~\ref{thm:conformal} translates predictive distributions into entity-wise intervals with controlled tail behaviour. Neither one of them decreases the intrinsic difficulty; both allow practitioners to do more with a prediction they cannot improve.
+
+\textbf{Scale and headroom.} It is worth explicitly stating how much headroom still exists. Cold-drug MAE of $1.67$ must be judged against the $1.457$ cross-screen assay reproducibility on the same cohort: a factor of roughly $1.15$, not a factor of two, and a sizable part of it is the orthogonal potency component Proposition~\ref{prop:ceiling} renders out of reach of label-free models. On the independent screen, the best model recovers under half of the agreement that the two assays have with each other. Expectations of architectural progress in this setting must be set realistically accordingly.
+
+\textbf{Practical recipe.} For a novel compound: measure five distinct cell lines (random sampling matches $k$-centre diversity, reducing RMSE by $39.3\%$ and MAE by $45.5\%$); use entity-wise conformal intervals instead of row-level ones, selecting the operating point on the Winkler--coverage frontier according to the cost of a confident error; use predicted variance for ranking and triage even though its raw scale is miscalibrated; consider compounds in the most novel chemistry quintile as less reliable; and do not expect label-free routing to replace the five measurements.
+
+\section{Limitations}\label{sec:limitations}
+
+They are stated in the main text rather than in a supplement, and several are predictions of the error anatomy rather than incidental shortcomings.
+\begin{enumerate}
+    \item \textbf{A failed pre-specified gate.} Gate~1 required the 2D MolGraph-GIN baseline to beat the global mean by $\ge 0.08~\ln\mathrm{IC}_{50}$ on cold-drug cross-validation as a competence check; it gained $+0.0234$. The gate failed. We therefore make no claim about 2D graph architectures in general from this comparison, and a reader should treat our graph row as a diagnostic rather than a representative of the published state of the art.
+    \item \textbf{Re-implemented baselines.} All seven comparators are controlled re-implementations under matching losses, preprocessing, and ensemble budget, not the released checkpoints. This provides internal validity at the cost of external comparability. Evaluation of published weights under this protocol is the single most valuable extension and is not obstructed by anything in this design.
+    \item \textbf{Locked-set reuse.} The locked holdout is a second hash-frozen scoring of the same 41-drug / 93-cell partition used in earlier internal experiments, not a fresh cohort. The confirmation plan was frozen before scoring and access was limited to one, but the partition is not new.
+    \item \textbf{Comparison-specific power.} At $N=41$ locked drugs, contrasts against the multimodal MLP ($32$ drugs needed) and MERIT-PF ($18$ drugs needed at the $0.10$ floor) are adequately powered, whereas the remaining eight comparators require $45$--$192$ independent held-out drugs (Table~\ref{tab:locked}). Resolving those contrasts requires a larger prospective drug holdout.
+    \item \textbf{Single external screen.} The pre-specified eight-screen pooled meta-analysis was not completed; one screen with 171,694 pairs was. No pooled cross-screen estimate is claimed, and the heterogeneity term is undefined over a single study.
+    \item \textbf{Theorem~1 verification is a consistency check.} The variance components used to predict the few-shot gain are estimated on the same residual pool used to measure it. Estimating $\tau^2$ and $\sigma^2$ on fit and selection entities and testing on evaluation entities would make this an independent test and is a straightforward extension.
+    \item \textbf{Miscalibrated Gaussian heads.} The raw predictive distributions of the MERIT family attain $55.9\%$ coverage at $90\%$ nominal and have tails reaching $-10\sigma$. All interval-based claims in this paper rest on the conformal layer, not on the learned variances, and the learned variances should be used for ranking and triage only.
+    \item \textbf{Attribution evidence is partial.} 14 of 29 literature biomarker pairs were evaluable, the filtering criteria are not independent of the model's access to the feature, and the survivors concentrate in two biological axes. Sign agreement on the evaluable subset is descriptive support, not a hypothesis test.
+    \item \textbf{An unexplained test-time effect.} Zeroing the chemical language-model embedding at test time reduces MAE across both dropout arms ($3.9$--$6.2\%$ at $0\%$ dropout and $2.33$--$3.71\%$ at $8\%$ dropout). We cannot currently explain this effect, nor do we try to explain it away.
+    \item \textbf{Conformal width--coverage trade-off.} $99\%+$ worst-decile coverage costs interval width (Winkler $12.765$--$16.568$ against $8.808$--$9.199$ for the sharper methods). There is no dominant method.
+    \item \textbf{Preclinical scope.} GDSC1, GDSC2, and CTRPv2 measure in-vitro cancer cell-line viability with dose extrapolation and substantial inter-screen heterogeneity. Nothing here establishes clinical efficacy, and these models must not be used for patient treatment decisions. The usage of $\mathrm{IC}_{50}$ as a label is also contested; our in-range analysis partly addresses this, and the protocol supports area-under-curve endpoints without modification.
+    \item \textbf{Registration and causality.} The analysis plan is hash-frozen but not externally registered, and attributions are associative rather than causal.
+    \item \textbf{The cohort was loaded, not rebuilt.} The cohort was loaded from the frozen cohort file rather than rebuilt from the raw GDSC archives during the final run. Although the loaded file's SHA-256 matches the registered value in Table~\ref{tab:provenance}, the digest check was logged rather than enforced as a hard abort, and the upstream identifier mapping of Section~\ref{sec:data_sources} is inherited rather than re-derived. Rebuilding the cohort directly from the DrEvalPy archives with strict digest enforcement is a straightforward extension.
+    \item \textbf{The replicate floor is cross-assay.} The $1.457~\ln\mathrm{IC}_{50}$ reference scale compares two screens with different viability endpoints and a systematic $+0.9114$ offset (Section~\ref{sec:label_audit}), so it measures cross-screen calibration as much as assay noise. A within-assay replicate floor would be tighter and is not available in this cohort; statements of the form ``$x\%$ above reproducibility'' should be read as above cross-screen agreement.
+\end{enumerate}
+
+\section{Conclusion}\label{sec:conclusion}
+
+Most unseen-drug error in predicting cancer drug responses is a single potency offset per drug, and a substantial share of the remaining error lies near the GDSC1/GDSC2 cross-assay disagreement scale. We state and empirically test the upper bound on what label-free conditional routing can do about the former---via a powered null at the $0.10$ scale, a one-dimensional gate space, a censoring audit, and an external screen---isolate the four mechanisms responsible for reducing the part which is reducible, and distinguish useful uncertainty ranking from inaccurate scale. The results support a practical workflow: potency factorisation, a small labelled support set, and entity-level calibration. Future work should prioritise fresh prospective chemical holdouts, stronger pretrained graph and tree comparators, multi-screen validation, deterministic cohort reconstruction, and cross-fitted few-shot intervals. Assay-aware endpoints and tighter calibration under shift offer further opportunities. These directions build on the measured strengths without treating the routing null or cross-assay reference as a universal ceiling.
+
+\backmatter
+
+\bmhead{Supplementary information}
+Supplementary figures and tables; the complete ten-gate audit ledger; a figure-provenance table mapping every panel to its source result file, columns, and transformation; an independent figure-audit report of 42 checks; and the 1,009-file signed results manifest.
+
+\section*{Declarations}
+
+\begin{itemize}
+\item \textbf{Funding}: No funding was received for this research.
+\item \textbf{Competing interests}: The authors declare no competing interests.
+\item \textbf{Ethics approval}: Not applicable; publicly available cell-line data were used, with no human participants or animals involved.
+\item \textbf{Consent to participate / Consent for publication}: Not applicable.
+\item \textbf{Data availability}: Curated GDSC1/GDSC2 responses, multi-omics, and molecular representations: \url{https://doi.org/10.5281/zenodo.21807175}. CTRPv2: \url{https://doi.org/10.5281/zenodo.21721747}. GDSC documentation: \url{https://depmap.sanger.ac.uk/documentation/datasets/drug-sensitivity/}. Chemical embeddings: \url{https://huggingface.co/DeepChem/ChemBERTa-77M-MTR}, revision \texttt{66b895cab8adebea0cb59a8effa66b2020f204ca}.
+\item \textbf{Code availability}: \url{https://github.com/Panchadip-128/cold-start-drug-response-prediction}. Full archive: \url{https://doi.org/10.5281/zenodo.25502256}.
+\item \textbf{Reproducibility and transparency}: The public release provides executable code, experiment notebooks, trained checkpoints, evaluation outputs, statistical analyses, configurations, audit reports, and SHA-256 manifests. Dataset sources, preprocessing, partitioning, evaluation protocols, and cohort-provenance limitations (Section~\ref{sec:limitations}) are documented to facilitate independent reproduction and verification. All original audit outcomes, including negative findings and unmet predefined criteria, are preserved.
+\item \textbf{Author contributions}: Panchadip Bhattacharjee: conceptualisation, methodology, model design, software, notebook development, and dataset construction. Shreyansh Avasthi: software, data integration, preprocessing, and computational pipeline design and implementation. Arya Abnish Singh: notebook implementation, software, scientific documentation, and manuscript writing. Shilpa Ankalaki: scientific supervision, methodological refinement, critical review, and manuscript development.
+\item \textbf{AI-assistance disclosure}: AI tools assisted manuscript refinement, code completion, model-development suggestions, and preparation of the architecture illustration. All authors reviewed and approved the manuscript and remain accountable for it.
+\end{itemize}
+
+\begin{appendices}
+
+\section{Extended proofs}\label{app:proofs}
+
+Notation follows Section~\ref{sec:notation}. Expectations are over new entities and their rows with the trained model held fixed.
+
+\subsection{Theorem~\ref{thm:fewshot} and Corollary~\ref{cor:shrinkage}}\label{app:thm1}
+
+Let $r_q = b + \varepsilon_q$ be the query residual, and let $\bar{r}_S = b + \bar{\varepsilon}_S$ be the mean support residual, where $\bar{\varepsilon}_S = k^{-1} \sum_{i \in S} \varepsilon_i$.
+
+The corrected residual is
+\[
+r_q - \lambda \bar{r}_S = (1-\lambda)b + \varepsilon_q - \lambda \bar{\varepsilon}_S.
+\]
+
+Under A1--A2, $\mathbb{E}[\varepsilon_q \mid b] = \mathbb{E}[\bar{\varepsilon}_S \mid b] = 0$, $\varepsilon_q$ and $\bar{\varepsilon}_S$ are independent given $b$, and $\mathbb{E}[\bar{\varepsilon}_S^2 \mid b] = \sigma^2/k$. All cross terms vanish, yielding part~(b):
+\[
+\mathrm{MSE}(\lambda) = \sigma^2 + (1-\lambda)^2 \tau^2 + \frac{\lambda^2 \sigma^2}{k}.
+\]
+
+This is a quadratic in $\lambda$ with second derivative $2(\tau^2 + \sigma^2/k) > 0$, hence a unique minimiser. Differentiating with respect to $\lambda$,
+\[
+\frac{\partial \mathrm{MSE}}{\partial \lambda} = -2(1-\lambda)\tau^2 + \frac{2\lambda \sigma^2}{k}.
+\]
+Setting the derivative to zero gives
+\[
+\boxed{\lambda^* = \frac{k\tau^2}{k\tau^2 + \sigma^2}}
+\]
+
+Writing $D = k\tau^2 + \sigma^2$, we have $1 - \lambda^* = \sigma^2/D$, and substituting into $\mathrm{MSE}(\lambda^*)$ gives
+\begin{align*}
+(1-\lambda^*)^2 \tau^2 + \frac{\lambda^{*2}\sigma^2}{k}
+&= \frac{\sigma^2 \tau^2 (\sigma^2 + k\tau^2)}{D^2} = \frac{\sigma^2 \tau^2}{D}, \\
+\mathrm{MSE}(\lambda^*) &= \sigma^2 + \frac{\sigma^2 \tau^2}{k\tau^2 + \sigma^2},
+\end{align*}
+which establishes part~(c).
+
+For part~(d), substituting $\mathrm{MSE}(0) = \tau^2 + \sigma^2$ and dividing numerator and denominator by $\tau^2 + \sigma^2$ with $\rho = \tau^2 / (\tau^2 + \sigma^2)$ gives
+\begin{align*}
+\mathrm{RelMSE}(k)
+&= \frac{\tau^2 - \sigma^2 \tau^2 / D}{\tau^2 + \sigma^2}
+= \frac{\tau^2 \cdot k\tau^2}{D(\tau^2 + \sigma^2)}
+= \rho \cdot \frac{k\rho}{k\rho + 1 - \rho}, \\
+\mathrm{RRMSE}(k) &= 1 - \sqrt{1 - \mathrm{RelMSE}(k)}.
+\end{align*}
+The map $k \mapsto k\rho / (k\rho + 1 - \rho)$ is strictly increasing with limit $1$, so $\mathrm{RelMSE}(k)$ increases to $\rho$ and $\mathrm{RRMSE}(k)$ is strictly increasing with limit $1 - \sqrt{1-\rho}$.
+
+Finally, expanding the quadratic $\mathrm{MSE}(\lambda)$ about its minimiser yields Corollary~\ref{cor:shrinkage}:
+\[
+\mathrm{MSE}(\lambda) = \mathrm{MSE}(\lambda^*) + \left(\tau^2 + \frac{\sigma^2}{k}\right)(\lambda - \lambda^*)^2.
+\]
+
+\subsection{Theorem~\ref{thm:conformal}}\label{app:thm2}
+
+Row $i$ of the new entity lies in $\hat{y}_i \pm Q s_i$ iff $t_i \le Q$. By A6, $S_{\mathrm{new}} \le Q$ iff at least $\lceil q n_{\mathrm{new}} \rceil$ rows satisfy $t_i \le Q$, so the coverage event equals $\{S_{\mathrm{new}} \le Q\}$.
+
+By A5, the same measurable map takes an entity's rows to its score for calibration and test entities, and by A4 the scores $S_1, \dots, S_m, S_{\mathrm{new}}$ are exchangeable. Let $\kappa = \lceil (1-\alpha)(m+1)\rceil \le m$ and let $S_{(\kappa)} = Q$ be the $\kappa$-th smallest calibration score.
+
+If $S_{\mathrm{new}} > S_{(\kappa)}$, then $S_{\mathrm{new}}$ exceeds at least $\kappa$ of the other $m$ scores, so its rank among the $m+1$ values is at least $\kappa + 1$ even under favourable tie-breaking. By exchangeability, each position is equally likely, so
+\[
+\mathbb{P}(S_{\mathrm{new}} > Q) \le \frac{m + 1 - \kappa}{m + 1} \le \alpha,
+\]
+and therefore
+\[
+\boxed{\mathbb{P}(S_{\mathrm{new}} \le Q) \ge 1 - \alpha}
+\]
+If $\kappa > m$, the interval is unbounded and the claim is trivial. With almost surely distinct scores, the rank is exactly uniform, giving
+\[
+\mathbb{P}(S_{\mathrm{new}} \le S_{(\kappa)}) = \frac{\kappa}{m+1} \le 1 - \alpha + \frac{1}{m+1}.
+\]
+
+\subsection{Proposition~\ref{prop:ceiling}}\label{app:prop4}
+
+Under A7, $g(X)$ is $X$-measurable. Writing $r - g = (b - g(X)) + \varepsilon$, we expand
+\[
+\mathbb{E}\!\left[(r-g)^2\right] = \mathbb{E}\!\left[(b-g)^2\right] + 2\,\mathbb{E}\!\left[(b-g)\varepsilon\right] + \sigma^2.
+\]
+The cross term vanishes by A8:
+\[
+\mathbb{E}\!\left[(b-g(X))\,\mathbb{E}[\varepsilon \mid X, b]\right] = 0.
+\]
+
+Next, with $\zeta(X) = \mathbb{E}[b \mid X]$, decompose $b - g = (b - \zeta) + (\zeta - g)$:
+\[
+\mathbb{E}\!\left[(b-g)^2\right] = \mathbb{E}\!\left[(b-\zeta)^2\right] + 2\,\mathbb{E}\!\left[(b-\zeta)(\zeta-g)\right] + \mathbb{E}\!\left[(\zeta-g)^2\right].
+\]
+The middle term vanishes because $\mathbb{E}[b-\zeta \mid X] = 0$ and $\zeta - g$ is $X$-measurable. Since $\mathbb{E}[(b-\zeta)^2] = \mathbb{E}[\mathrm{Var}(b \mid X)] = \tau_\perp^2$, we obtain
+\[
+\boxed{\mathbb{E}\!\left[(r-g(X))^2\right] = \tau_\perp^2 + \mathbb{E}\!\left[(\zeta(X)-g(X))^2\right] + \sigma^2 \ge \tau_\perp^2 + \sigma^2}
+\]
+with equality iff $g = \zeta$ almost surely. The decomposition $\tau^2 = \tau_\parallel^2 + \tau_\perp^2$ follows by the same orthogonality.
+
+For~(i), the uncorrected anchor has $g=0$ and MSE $\tau^2 + \sigma^2$, so the largest possible reduction is $\tau^2 - \tau_\perp^2 = \tau_\parallel^2$. For~(ii),
+\[
+\mathrm{MSE}(g_1) - \mathrm{MSE}(g_2) = \mathbb{E}\!\left[(\zeta-g_1)^2\right] - \mathbb{E}\!\left[(\zeta-g_2)^2\right] \le \mathbb{E}\!\left[(\zeta-g_1)^2\right].
+\]
+Any router mixture $\sum_k w_k(X) e_k(X)$ is $X$-measurable by A7, and is therefore covered.
+
+\subsection{Theorem~\ref{thm:complexity}}\label{app:thm5}
+
+\begin{enumerate}
+\item[(a)] Under A10, a forward and backward pass over one row costs $\Theta(P_f)$, so an epoch costs $\Theta(N P_f)$ for the networks. Retrieval over $n_b$ keys of dimension $h$ costs $\mathcal{O}(n_b h)$ per drug $\times$ screen group per batch; with at least $g_{\min}$ rows per group there are at most $N/g_{\min}$ groups per epoch, giving $\mathcal{O}(N n_b h / g_{\min})$. Multiplying by $E$ epochs and $M$ sequentially trained members (A12) yields
+\[
+\mathcal{O}\!\left(ME\left(N P_f + \frac{N n_b h}{g_{\min}}\right)\right).
+\]
+Memory holds one member's parameters and gradients $\mathcal{O}(P)$, activations $\mathcal{O}(B h L)$, the retrieval bank $\mathcal{O}(n_b h)$, and the stored ensemble $\mathcal{O}(MP)$.
+\item[(b)] Variance filtering computes a per-feature variance over $N$ rows and $F$ features, costing $\mathcal{O}(NF)$.
+\item[(c)] Inference runs $M$ forward passes per row at $\mathcal{O}(P_f)$ each; retrieval and the Tanimoto novelty ($n_w$ word operations per training structure) are computed once per drug and cached across its cells, costing $\mathcal{O}(n_b(h + n_w))$ per new drug.
+\item[(d)] $\bar{r}_S$ is a mean of $k$ residuals ($\mathcal{O}(k)$ per drug) and applying $\hat{\lambda}$ is $\mathcal{O}(1)$ per row; estimating $\tau^2$ and $\sigma^2$ is one pass over $N_{\mathrm{oof}}$ residuals ($\mathcal{O}(N_{\mathrm{oof}})$).
+\item[(e)] $S_e$ is an order statistic of $n_e$ values, $\mathcal{O}(n_e \log n_e)$ by sorting, and $Q$ is an order statistic of $m$ values, $\mathcal{O}(m \log m)$; only the $m$ scores and $Q$ need be stored, and each interval costs $\mathcal{O}(1)$.
+\item[(f)] Each bootstrap draw resamples $m$ entities and recomputes a mean, costing $\mathcal{O}(B_{\mathrm{boot}} m)$.
+\end{enumerate}
+
+\subsection{Theorem~\ref{thm:shift}}\label{app:thm6}
+
+Let $S' \sim P$ be independent of the calibration scores. By Theorem~\ref{thm:conformal} applied to i.i.d.\ (hence exchangeable) scores, $\mathbb{P}(S' \le Q) \ge 1 - \alpha$.
+
+Condition on the calibration scores, which fixes $Q$. For fixed $Q$,
+\[
+|P'(S \le Q) - P(S \le Q)| \le \sup_A |P'(A) - P(A)| = \mathrm{TV}(P, P') \le \delta.
+\]
+Hence, after taking expectations over the calibration scores,
+\[
+\boxed{\mathbb{P}(S_{\mathrm{new}} \le Q) \ge \mathbb{P}(S' \le Q) - \delta \ge 1 - \alpha - \delta}
+\]
+The stratified statement applies the same argument within each stratum, using that stratum's calibration scores and total-variation distance.
+
+\subsection{Proposition~\ref{prop:init}}\label{app:prop7}
+
+Let expert $k$ compute $e_k(x) = W_k h_k(x) + c_k$ with the final linear layer $W_k$ initialised to zero and $c_k = 0$. Then $e_k(x; \theta_0) = 0$ for all $x$ and $k$, so
+\[
+\mu_{\mathrm{CME}} = p_{\mathrm{drug}} + p_{\mathrm{cell}} + \sum_k w_k \cdot 0 = \mu_{\mathrm{PF}}
+\]
+for any router output $w$.
+
+By the chain rule, the step-0 gradients are
+\begin{align*}
+\frac{\partial \mathcal{L}}{\partial W_k} &= \frac{\partial \mathcal{L}}{\partial \mu}\,w_k h_k(x)^\top \quad (\text{generally non-zero}), \\
+\frac{\partial \mathcal{L}}{\partial (\text{inner parameters of expert } k)} &\propto W_k = 0, \\
+\frac{\partial \mathcal{L}}{\partial w_k} &= \frac{\partial \mathcal{L}}{\partial \mu}\,e_k = 0,
+\end{align*}
+so the router receives no gradient at step~0. The first update therefore changes only the expert output layers.
+
+\subsection{Lemma~\ref{lem:power}}\label{app:lem8}
+
+Let $\bar{\Delta}$ be the mean of $N$ paired entity differences with standard deviation $s_\Delta$, so $\bar{\Delta} \approx \mathcal{N}(\delta, s_\Delta^2 / N)$. A two-sided level-$0.05$ test rejects when $|\bar{\Delta}| > z_{0.975} s_\Delta / \sqrt{N}$.
+
+Power $0.80$ against $\delta > 0$ requires (ignoring the opposite tail)
+\[
+\frac{\delta \sqrt{N}}{s_\Delta} \ge z_{0.975} + z_{0.80} = 1.95996 + 0.84162 = 2.8016,
+\]
+which gives
+\[
+\boxed{N \ge \left(\frac{2.8016\,s_\Delta}{\delta}\right)^2, \qquad \mathrm{MDE}(N) = \frac{2.8016\,s_\Delta}{\sqrt{N}}}
+\]
+
+The spreads quoted in Section~\ref{sec:formal_results} follow by solving for $s_\Delta = \mathrm{MDE}\sqrt{N}/2.8016$ at $N = 41$:
+\begin{align*}
+s_\Delta &\approx 0.067\sqrt{41}/2.8016 \approx 0.15 \quad (\text{MERIT-PF}), \\
+s_\Delta &\approx 0.123\sqrt{41}/2.8016 \approx 0.28 \quad (\text{multimodal MLP}), \\
+s_\Delta &\approx 0.543\sqrt{41}/2.8016 \approx 1.24 \quad (\text{global mean}).
+\end{align*}
+
+\subsection{Estimating the bound of Corollary~\ref{cor:ceiling_bound}}\label{app:cor4}
+
+For model $j$ with per-drug mean residual $\bar{b}_e$ over $n_e$ rows, the debiased estimate is
+\[
+\hat{\tau}_j^2 = \mathrm{mean}_e\!\left(\bar{b}_e^2 - \frac{\hat{\sigma}^2}{n_e}\right),
+\]
+where $\hat{\sigma}^2$ is the pooled within-drug variance; an entity bootstrap gives its interval. $\min_j \hat{\tau}_j^2$ is an upper bound on $\tau_\perp^2$: it shows that no tested architecture removed more offset variance, not that no headroom remains, and the minimum over eleven models is slightly optimistic.
+
+Evaluated on the cold-drug per-entity residuals ($N=362$ entities, 2,000-draw entity bootstrap, seed 2027), the estimator reproduces the published variance components to two decimal places---$\hat{\tau}^2 = 4.046$ against $4.042$, $\hat{\sigma}^2 = 1.5099$ against $1.511$, and $\hat{\rho} = 0.7282$ against $0.728$ (Table~\ref{tab:anatomy}). The debiasing term $\hat{\sigma}^2/n_e$ accounts for $0.0017$ of the gap between the naive and debiased estimates; the remainder is the difference between the two estimators.
+
+The per-model estimates are $4.0443$ $[3.2927, 4.8061]$ (MERIT-CME), $4.1294$ (MERIT-PF), $4.3977$ (MERIT-LM), $4.4064$ (multimodal MLP), $4.7459$ (GBDT), $4.8635$ ($k$NN-additive), $4.8757$ (MERIT-ECFP4), $5.1283$ (trivial mean), $5.2267$ (global mean), $5.9449$ (ElasticNet), and $6.1198$ (MolGraph-GIN), so
+\[
+\tau_\perp^2 \le 4.0443.
+\]
+The paired MSE-scale contrasts are
+\begin{align*}
+\mathrm{CME} - \mathrm{PF} &= -0.0852 \;\; [-0.2728, +0.0749], \\
+\mathrm{CME} - \mathrm{MLP} &= -0.3621 \;\; [-0.6149, -0.1214], \\
+\mathrm{CME} - \text{global mean} &= -1.1824 \;\; [-1.8907, -0.4726].
+\end{align*}
+
+\end{appendices}
+
+\bibliography{references}
+
+\end{document}

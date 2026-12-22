@@ -1,4 +1,4 @@
-﻿# Final data sources for the paper (verification summary, 2026-12-22)
+# Final data sources for the paper (verification summary, 2026-12-22)
 
 Verified against: V3 notebook (SHA-256 54f3e7ae…7183), `MERIT_V3_EVERYTHING.zip` (SHA-256 D5F16F49…CAAC3, 1,012 entries), the Rev 12 PDF, the earlier artefacts in `GNN\`, and live Zenodo / Hugging Face API checks.
 Evidence key: **Z** = in the zip; **N** = V3 notebook; **E** = earlier artefact in `GNN\` (same cohort hash, provenance only); **W** = checked online; **P** = Rev 12 paper only.
